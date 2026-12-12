@@ -1,0 +1,43 @@
+# Builds Kolom from the git checkout this file sits in (or $KOLOM_SRC).
+pkgbase=kolom
+pkgname=(kolom fcitx5-kolom ibus-kolom)
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Bangla phonetic keyboard"
+arch=(x86_64 aarch64)
+license=('GPL-3.0-or-later' 'MPL-2.0')
+makedepends=(cmake git rust qt6-base qt6-declarative fcitx5 ibus)
+options=(!lto)
+source=("kolom::git+file://${KOLOM_SRC:-$startdir/../..}")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S kolom -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBEXECDIR=lib -DCMAKE_BUILD_TYPE=None
+  cmake --build build
+}
+
+check() {
+  ctest --test-dir build --output-on-failure
+}
+
+package_kolom() {
+  pkgdesc="Bangla phonetic keyboard: settings app and shared files"
+  depends=(qt6-base qt6-declarative gcc-libs glibc)
+  optdepends=('noto-fonts: Bangla font for the settings app'
+              'fcitx5-kolom: for fcitx5'
+              'ibus-kolom: for ibus')
+  DESTDIR="$pkgdir" cmake --install build --component kolom
+  install -Dm644 kolom/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_fcitx5-kolom() {
+  pkgdesc="Bangla phonetic keyboard for fcitx5"
+  depends=("kolom=$pkgver" fcitx5 gcc-libs glibc)
+  DESTDIR="$pkgdir" cmake --install build --component fcitx5
+}
+
+package_ibus-kolom() {
+  pkgdesc="Bangla phonetic keyboard for ibus"
+  depends=("kolom=$pkgver" ibus glib2 gcc-libs glibc)
+  DESTDIR="$pkgdir" cmake --install build --component ibus
+}
