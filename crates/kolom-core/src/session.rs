@@ -29,6 +29,9 @@ pub struct Session {
     ctx: RitiContext,
     status: Status,
     view: View,
+    // What the user typed in this word. riti has no auxiliary text when the
+    // list is off, and Enter with enter_commits = false must type this.
+    typed: String,
     // Last seen file stamps, to spot outside changes (Task 6).
     config_stamp: Stamp,
     learned_stamp: Stamp,
@@ -67,6 +70,7 @@ impl Session {
             ctx,
             status,
             view: View::default(),
+            typed: String::new(),
             rebuilds: 0,
         }
     }
@@ -93,8 +97,10 @@ impl Session {
     pub fn key(&mut self, c: char, highlighted: usize) -> bool {
         let Some(key) = riti_key(c) else { return false };
         if !self.in_session() {
+            self.typed.clear();
             self.sync();
         }
+        self.typed.push(c);
         let riti_selected = self.view.riti_index.get(highlighted).copied().unwrap_or(0);
         let s = self.ctx.get_suggestion_for_key(key, 0, riti_selected.min(255) as u8);
         self.set_view(&s);
@@ -105,6 +111,11 @@ impl Session {
     pub fn backspace(&mut self, ctrl: bool) -> bool {
         if !self.in_session() {
             return false;
+        }
+        if ctrl {
+            self.typed.clear();
+        } else {
+            self.typed.pop();
         }
         let s = self.ctx.backspace_event(ctrl);
         if s.is_empty() || !self.in_session() {
@@ -135,6 +146,7 @@ impl Session {
         // riti may have just written the learned-words file: that is our own change.
         self.learned_stamp = stamp(&self.paths.learned_file());
         self.view = View::default();
+        self.typed.clear();
         text
     }
 
@@ -144,6 +156,7 @@ impl Session {
             self.ctx.finish_input_session();
         }
         self.view = View::default();
+        self.typed.clear();
     }
 
     /// Record an engine problem for the settings app.
@@ -197,7 +210,7 @@ impl Session {
             self.view = View {
                 candidates: vec![s.get_lonely_suggestion().to_owned()],
                 selected: 0,
-                aux: String::new(),
+                aux: self.typed.clone(),
                 lonely: true,
                 riti_index: vec![0],
             };
@@ -499,5 +512,17 @@ mod tests {
         assert_eq!(s.commit(2), "পরশন");
         let learned = std::fs::read_to_string(s.paths.learned_file()).unwrap();
         assert!(learned.contains("পরশন"), "{learned}");
+    }
+    #[test]
+    fn typed_text_is_kept_when_the_list_is_off() {
+        let (_d, mut s) = session_with("[suggestions]\nshow_list = false\n");
+        type_word(&mut s, "amr");
+        assert_eq!(s.view().aux, "amr");
+        s.backspace(false);
+        assert_eq!(s.view().aux, "am");
+        s.backspace(true);
+        assert!(!s.in_session());
+        type_word(&mut s, "ami");
+        assert_eq!(s.view().aux, "ami");
     }
 }
