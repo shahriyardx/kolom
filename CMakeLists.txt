@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.20)
+project(kolom VERSION 0.1.0 LANGUAGES C CXX)
+
+# kolom-core is built by Cargo and used here as a static library.
+set(KOLOM_CORE_LIB "${CMAKE_SOURCE_DIR}/target/release/libkolom_core.a")
+add_custom_target(kolom_core_build ALL
+  COMMAND cargo build --release -p kolom-core
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  BYPRODUCTS "${KOLOM_CORE_LIB}"
+  USES_TERMINAL)
+add_library(kolom_core STATIC IMPORTED GLOBAL)
+set_target_properties(kolom_core PROPERTIES
+  IMPORTED_LOCATION "${KOLOM_CORE_LIB}"
+  INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/crates/kolom-core/include"
+  INTERFACE_LINK_LIBRARIES "gcc_s;util;rt;pthread;m;dl")
+add_dependencies(kolom_core kolom_core_build)
+
+enable_testing()
+add_executable(c_api_smoke crates/kolom-core/tests/c_api_smoke.c)
+target_link_libraries(c_api_smoke PRIVATE kolom_core)
+add_test(NAME c_api_smoke COMMAND c_api_smoke)
+
+option(ENABLE_FCITX5 "Build the fcitx5 add-on" ON)
+if(ENABLE_FCITX5)
+  add_subdirectory(bridges/fcitx5)
+endif()
