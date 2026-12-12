@@ -13,7 +13,7 @@ case "$kind" in
   rpm)  image=registry.fedoraproject.org/fedora:latest
         install='dnf -y -q --setopt=tsflags= install /dist/*.rpm dbus-daemon' ;;
   arch) image=ghcr.io/archlinux/archlinux:latest
-        install='pacman -Sy --noconfirm --needed dbus >/dev/null && pacman -U --noconfirm /dist/*.pkg.tar.zst' ;;
+        install='sed -i "/^NoExtract/d" /etc/pacman.conf && pacman -Sy --noconfirm --needed dbus >/dev/null && pacman -U --noconfirm /dist/*.pkg.tar.zst' ;;
 esac
 exec podman run --rm -v "$repo/dist:/dist:ro,Z" -v "$here:/packaging:ro,Z" "$image" sh -c "
 set -eu
