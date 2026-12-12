@@ -2,6 +2,7 @@
 
 pub mod emoji;
 pub mod files;
+pub mod import;
 pub mod keys;
 pub mod paths;
 pub mod session;
