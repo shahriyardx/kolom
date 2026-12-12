@@ -24,6 +24,17 @@ add_executable(c_api_smoke crates/kolom-core/tests/c_api_smoke.c)
 target_link_libraries(c_api_smoke PRIVATE kolom_core)
 add_test(NAME c_api_smoke COMMAND c_api_smoke)
 
+option(ENABLE_SETTINGS "Build the Kolom settings app" ON)
+if(ENABLE_SETTINGS)
+  set(KOLOM_SETTINGS_BIN "${KOLOM_CARGO_DIR}/release/kolom-settings")
+  add_custom_target(kolom_settings_build ALL
+    COMMAND cargo build --release -p kolom-settings --target-dir "${KOLOM_CARGO_DIR}"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    BYPRODUCTS "${KOLOM_SETTINGS_BIN}"
+    USES_TERMINAL)
+  install(PROGRAMS "${KOLOM_SETTINGS_BIN}" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT kolom)
+endif()
+
 option(ENABLE_FCITX5 "Build the fcitx5 add-on" ON)
 if(ENABLE_FCITX5)
   add_subdirectory(bridges/fcitx5)
@@ -38,5 +49,9 @@ if(ENABLE_IBUS)
   add_subdirectory(bridges/ibus)
 endif()
 
-install(FILES data/kolom-settings.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
-install(FILES data/kolom.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
+install(FILES data/kolom-settings.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" COMPONENT kolom)
+install(FILES data/kolom.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps" COMPONENT kolom)
+
+add_test(NAME install_layout
+         COMMAND sh "${CMAKE_SOURCE_DIR}/tests/install-layout.sh" "${CMAKE_BINARY_DIR}"
+                 "$<IF:$<BOOL:${ENABLE_FCITX5}>,ON,OFF>" "$<IF:$<BOOL:${ENABLE_IBUS}>,ON,OFF>")
