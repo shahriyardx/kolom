@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(kolom VERSION 0.1.0 LANGUAGES C CXX)
+include(GNUInstallDirs)
 
 # kolom-core is built by Cargo and used here as a static library.
 # Cargo builds into this build folder, so builds for other systems (containers)
@@ -28,6 +29,14 @@ if(ENABLE_FCITX5)
   add_subdirectory(bridges/fcitx5)
 endif()
 
-include(GNUInstallDirs)
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+  pkg_check_modules(IBUS_PROBE QUIET ibus-1.0)
+endif()
+option(ENABLE_IBUS "Build the ibus engine" ${IBUS_PROBE_FOUND})
+if(ENABLE_IBUS)
+  add_subdirectory(bridges/ibus)
+endif()
+
 install(FILES data/kolom-settings.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES data/kolom.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
