@@ -69,6 +69,11 @@ pub extern "C" fn kolom_commit(s: *mut Session, index: usize) -> *mut c_char {
 }
 
 #[no_mangle]
+pub extern "C" fn kolom_commit_private(s: *mut Session, index: usize) -> *mut c_char {
+    to_c(guard(s, String::new(), |s| s.commit_private(index)))
+}
+
+#[no_mangle]
 pub extern "C" fn kolom_reset(s: *mut Session) {
     guard(s, (), |s| s.reset())
 }
@@ -181,5 +186,18 @@ mod tests {
         assert_eq!(r, 7);
         assert!(!session.in_session());
         assert!(session.status().engine_error.is_some());
+    }
+    #[test]
+    fn private_commit_through_the_c_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = CString::new(dir.path().to_str().unwrap()).unwrap();
+        let s = kolom_session_new_at(root.as_ptr());
+        for c in "proshno".chars() {
+            kolom_key(s, c as u32, kolom_selected(s));
+        }
+        assert_eq!(take(kolom_commit_private(s, 2)), "পরশন");
+        assert!(!dir.path().join("data/phonetic-candidate-selection.json").exists());
+        assert_eq!(take(kolom_commit_private(std::ptr::null_mut(), 0)), "");
+        kolom_session_free(s);
     }
 }

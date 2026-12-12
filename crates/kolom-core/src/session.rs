@@ -129,6 +129,15 @@ impl Session {
     /// Type the shown candidate `shown` (or the selected one if `shown` is out
     /// of range), learn the choice, and end the word. Returns the text.
     pub fn commit(&mut self, shown: usize) -> String {
+        self.commit_with(shown, true)
+    }
+
+    /// Like `commit`, but learns nothing. For password and private fields.
+    pub fn commit_private(&mut self, shown: usize) -> String {
+        self.commit_with(shown, false)
+    }
+
+    fn commit_with(&mut self, shown: usize, learn: bool) -> String {
         if !self.in_session() {
             self.view = View::default();
             return String::new();
@@ -138,6 +147,12 @@ impl Session {
         let riti_index = self.view.riti_index.get(shown).copied().unwrap_or(0);
         // riti saves learned words with unwrap(): a read-only data dir panics.
         // The text must still be typed.
+        if !learn {
+            self.ctx.finish_input_session();
+            self.view = View::default();
+            self.typed.clear();
+            return text;
+        }
         let ctx = &self.ctx;
         if catch_unwind(AssertUnwindSafe(|| ctx.candidate_committed(riti_index))).is_err() {
             self.ctx.finish_input_session();
@@ -524,5 +539,15 @@ mod tests {
         assert!(!s.in_session());
         type_word(&mut s, "ami");
         assert_eq!(s.view().aux, "ami");
+    }
+    #[test]
+    fn private_commit_types_but_does_not_learn() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "proshno");
+        assert_eq!(s.commit_private(2), "পরশন");
+        assert!(!s.in_session());
+        assert!(!s.paths.learned_file().exists(), "nothing saved");
+        type_word(&mut s, "proshno");
+        assert_eq!(s.view().selected, 0, "nothing learned in memory either");
     }
 }

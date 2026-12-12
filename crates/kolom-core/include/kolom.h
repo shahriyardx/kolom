@@ -27,6 +27,8 @@ bool kolom_backspace(KolomSession *session, bool ctrl);
 /* Type candidate `index` (or the selected one if out of range), learn it, end
  * the word. Returns the text; free it with kolom_string_free. */
 char *kolom_commit(KolomSession *session, size_t index);
+/* Like kolom_commit, but learns nothing. Use in password and private fields. */
+char *kolom_commit_private(KolomSession *session, size_t index);
 /* Drop the open word. */
 void kolom_reset(KolomSession *session);
 bool kolom_in_session(const KolomSession *session);
