@@ -1,0 +1,62 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import app.kolom
+
+ApplicationWindow {
+    id: win
+    width: 920
+    height: 660
+    minimumWidth: 740
+    minimumHeight: 500
+    visible: true
+    title: "Kolom"
+    color: Theme.bg
+
+    readonly property var info: JSON.parse(Backend.state)
+    readonly property var pages: [
+        { id: "general", title: "General", bn: "সাধারণ" },
+        { id: "autocorrect", title: "Autocorrect", bn: "স্বয়ংশুদ্ধি" },
+        { id: "learned", title: "Learned words", bn: "শেখা শব্দ" },
+        { id: "try", title: "Try it", bn: "লিখে দেখুন" },
+        { id: "about", title: "About", bn: "পরিচিতি" }
+    ]
+    property int page: Math.max(0, pages.findIndex(p => p.id === Backend.page))
+
+    // The engine and other tools change files too: look again every 2 seconds.
+    Timer { interval: 2000; running: true; repeat: true; onTriggered: Backend.refresh() }
+
+    Rectangle {
+        id: body
+        anchors.fill: parent
+        color: Theme.bg
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+        Sidebar {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 224
+            pages: win.pages
+            current: win.page
+            onPicked: i => win.page = i
+        }
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: win.page
+            GeneralPage { info: win.info; bn: win.pages[0].bn }
+            WordsPage { kind: "autocorrect"; bn: win.pages[1].bn }
+            WordsPage { kind: "learned"; bn: win.pages[2].bn }
+            TryPage { bn: win.pages[3].bn }
+            AboutPage { info: win.info; bn: win.pages[4].bn }
+        }
+    }
+    }
+
+    // Screenshot mode ($KOLOM_SHOT): save the window and quit.
+    Timer {
+        running: Backend.shot !== ""
+        interval: 600
+        onTriggered: body.grabToImage(r => { r.saveToFile(Backend.shot); Qt.quit() })
+    }
+}
