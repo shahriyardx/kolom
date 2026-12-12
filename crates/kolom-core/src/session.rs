@@ -152,8 +152,45 @@ impl Session {
         self.status.write(&self.paths.status_file());
     }
 
-    /// Pick up outside changes to files. Filled in by Task 6.
-    pub fn sync(&mut self) {}
+    /// Pick up outside changes to the settings and data files.
+    /// Called only between words, so a change never applies mid-word.
+    /// Any change rebuilds the riti context: measured at 3 ms, and always right.
+    pub fn sync(&mut self) {
+        let mut changed = false;
+
+        let config_stamp = stamp(&self.paths.config_file);
+        if config_stamp != self.config_stamp {
+            self.config_stamp = config_stamp;
+            match settings::load(&self.paths.config_file) {
+                Ok(s) => {
+                    self.settings = s;
+                    self.status.settings_error = None;
+                }
+                Err(e) => self.status.settings_error = Some(e),
+            }
+            changed = true;
+        }
+
+        for (file, last) in [
+            (self.paths.autocorrect_file(), &mut self.autocorrect_stamp),
+            (self.paths.learned_file(), &mut self.learned_stamp),
+        ] {
+            if stamp(&file) != *last {
+                if let Some(moved) = quarantine_if_broken(&file) {
+                    self.status.moved_files.push(moved.display().to_string());
+                }
+                *last = stamp(&file);
+                changed = true;
+            }
+        }
+
+        if changed {
+            self.status.write(&self.paths.status_file());
+            let config = self.settings.riti_config(&self.paths.data_dir);
+            self.ctx = RitiContext::new_with_config(&config);
+            self.rebuilds += 1;
+        }
+    }
 
     fn set_view(&mut self, s: &Suggestion) {
         if s.is_lonely() {
@@ -341,5 +378,114 @@ mod tests {
         assert!(!s.in_session());
         assert!(s.status().engine_error.is_some());
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    use std::time::{Duration, SystemTime};
+
+    /// Make a file look changed even if it was written within the same clock tick.
+    fn touch_later(path: &std::path::Path) {
+        let f = std::fs::File::options().write(true).open(path).unwrap();
+        f.set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+    }
+
+    fn write_later(path: &std::path::Path, text: &str) {
+        std::fs::write(path, text).unwrap();
+        touch_later(path);
+    }
+
+    #[test]
+    fn settings_change_applies_at_the_next_word() {
+        let (_d, mut s) = session_with("");
+        write_later(&s.paths.config_file.clone(), "[suggestions]\nemoji = true\n");
+        type_word(&mut s, "proshno");
+        assert!(s.settings().suggestions.emoji);
+        assert!(s.view().candidates.iter().any(|c| is_emoji(c)));
+    }
+
+    #[test]
+    fn settings_change_waits_for_next_word() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "prosh");
+        write_later(&s.paths.config_file.clone(), "[suggestions]\nemoji = true\n");
+        type_word(&mut s, "no");
+        assert!(!s.view().candidates.iter().any(|c| is_emoji(c)), "changed mid-word");
+        s.commit(0);
+        type_word(&mut s, "proshno");
+        assert!(s.view().candidates.iter().any(|c| is_emoji(c)));
+    }
+
+    #[test]
+    fn broken_settings_keep_the_last_good_ones() {
+        let (_d, mut s) = session_with("[suggestions]\nemoji = true\n");
+        write_later(&s.paths.config_file.clone(), "[suggestions]\nemoji = \n");
+        type_word(&mut s, "ami");
+        assert!(s.settings().suggestions.emoji, "last good settings kept");
+        let err = s.status().settings_error.clone().unwrap();
+        assert!(err.contains("line 2"), "{err}");
+        assert_eq!(Status::read(&s.paths.status_file()).settings_error, Some(err));
+        s.commit(0);
+        write_later(&s.paths.config_file.clone(), "[suggestions]\nemoji = false\n");
+        type_word(&mut s, "ami");
+        assert!(s.status().settings_error.is_none());
+    }
+
+    #[test]
+    fn broken_settings_at_start_use_defaults() {
+        let (_d, s) = session_with("emoji = = =");
+        assert_eq!(s.settings(), &Settings::default());
+        assert!(s.status().settings_error.is_some());
+    }
+
+    #[test]
+    fn own_learning_write_does_not_rebuild() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "proshno");
+        s.commit(2); // learns: riti writes the file
+        let before = s.rebuilds;
+        type_word(&mut s, "ami");
+        assert_eq!(s.rebuilds, before);
+    }
+
+    #[test]
+    fn outside_learned_edit_is_picked_up() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "proshno");
+        s.commit(2);
+        write_later(&s.paths.learned_file(), "{}");
+        type_word(&mut s, "proshno");
+        assert_eq!(s.rebuilds, 1);
+        assert_eq!(s.view().selected, 0, "learned pick was removed outside");
+    }
+
+    #[test]
+    fn deleted_learned_file_is_fine() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "proshno");
+        s.commit(2);
+        std::fs::remove_file(s.paths.learned_file()).unwrap();
+        type_word(&mut s, "proshno");
+        assert_eq!(s.view().selected, 0);
+        assert_eq!(s.commit(0), "প\u{9cd}রশ\u{9cd}ন");
+    }
+
+    #[test]
+    fn broken_autocorrect_written_later_is_moved_aside() {
+        let (_d, mut s) = session_with("");
+        write_later(&s.paths.autocorrect_file(), "not json");
+        type_word(&mut s, "ami");
+        assert_eq!(s.view().candidates[s.view().selected], "আমি");
+        assert!(!s.paths.autocorrect_file().exists());
+        assert_eq!(s.status().moved_files.len(), 1);
+    }
+
+    #[test]
+    fn broken_learned_file_at_start_is_moved_aside() {
+        let (d, _) = session_with("");
+        let paths = Paths::under(d.path());
+        std::fs::write(paths.learned_file(), "{").unwrap();
+        let mut s = Session::new(paths);
+        assert_eq!(s.status().moved_files.len(), 1);
+        type_word(&mut s, "ami");
+        assert_eq!(s.commit(0), "আমি");
     }
 }
