@@ -13,32 +13,40 @@ The phonetic engine is [riti](https://github.com/OpenBangla/riti)
 
 ## Install
 
-| System | Packages |
-|---|---|
-| Arch | `kolom`, plus `fcitx5-kolom` or `ibus-kolom` (`packaging/arch/PKGBUILD`) |
-| Debian, Ubuntu | `kolom_*.deb`, plus `fcitx5-kolom_*.deb` or `ibus-kolom_*.deb` |
-| Fedora | `kolom-*.rpm`, plus `fcitx5-kolom-*.rpm` or `ibus-kolom-*.rpm` |
+```sh
+curl -fsSL https://raw.githubusercontent.com/shahriyardx/kolom/main/install.sh | sh
+```
 
-The settings app is built against your exact Qt version. The .deb and .rpm
-packages say so, so your package manager keeps them in step. On Arch,
-rebuild `kolom` after a Qt update, as with other AUR packages that use Qt.
+The script downloads the latest release for your system (Arch, Debian/Ubuntu
+or Fedora, x86_64), with the add-on for your input method (fcitx5, ibus or
+both), and installs it with your package manager. Then:
 
-Then add Kolom as an input method:
+1. Open **Kolom** from your app menu.
+2. On the General page, press **Add Kolom**.
+3. Switch to Kolom with your input method key (often Ctrl+Space).
 
-- **fcitx5:** run `fcitx5 -rd`, open *Fcitx 5 Configuration*, add **Kolom**.
-- **ibus (GNOME):** Settings → Keyboard → Input Sources → Add → Bangla → **Bangla (Kolom)**.
+To remove Kolom:
 
-Open **Kolom** from your app menu to change settings.
+```sh
+curl -fsSL https://raw.githubusercontent.com/shahriyardx/kolom/main/install.sh | sh -s -- --uninstall
+```
+
+The settings app is built against an exact Qt version. After a Qt update on
+your system, run the install command again to get a matching build.
 
 ## Keys
 
 | Key | What it does |
 |---|---|
-| Space | Types the highlighted word and a space |
+| Space | Types the highlighted word and a space; then shows words that often come next |
 | Enter | Types the highlighted word |
-| ← → ↑ ↓, Tab | Move the highlight |
+| ← → ↑ ↓, Tab | Move the highlight (Tab or ↓ goes into the next-word list) |
+| 1–9 | Pick a word, when "Number keys pick" is on |
+| Shift+Space | Types the English letters you typed |
+| `\` | Starts an English word; Space or Enter ends it |
 | Backspace | Removes one letter (Ctrl+Backspace: the whole word) |
-| Esc | Drops the word |
+| Ctrl+Delete | Forgets the highlighted word's pick and count |
+| Esc | Drops the word, or closes the next-word list |
 
 ## Build from source
 
