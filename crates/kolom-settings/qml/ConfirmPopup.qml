@@ -12,6 +12,7 @@ Popup {
     anchors.centerIn: parent
     width: 400
     modal: true
+    focus: true   // Tab reaches the buttons, Escape closes
     padding: 22
     background: Rectangle { radius: Theme.radius; color: Theme.card; border.color: Theme.line }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
@@ -21,7 +22,7 @@ Popup {
             text: d.text
             color: Theme.ink
             font.family: Theme.sans
-            font.pixelSize: 14
+            font.pointSize: Theme.pt(14)
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

@@ -24,7 +24,7 @@ KPage {
             Layout.margins: 14
             spacing: 10
             KField { id: typed; placeholderText: "You type, like bd"; Layout.preferredWidth: 170; Accessible.name: "You type" }
-            Text { text: "→"; color: Theme.muted; font.pixelSize: 16 }
+            Text { text: "→"; color: Theme.muted; font.pointSize: Theme.pt(16) }
             KField { id: value; placeholderText: "Kolom writes, like bangladesh"; Layout.fillWidth: true; Accessible.name: "Kolom writes" }
             KButton {
                 text: "Add"
@@ -43,7 +43,7 @@ KPage {
             text: "Kolom will write  " + Backend.convert(value.text.trim())
             color: Theme.accent
             font.family: Theme.bangla
-            font.pixelSize: 16
+            font.pointSize: Theme.pt(16)
             Layout.leftMargin: 18
             Layout.bottomMargin: 14
         }
@@ -85,7 +85,7 @@ KPage {
                         text: r.modelData[0]
                         color: Theme.ink
                         font.family: "monospace"
-                        font.pixelSize: 14
+                        font.pointSize: Theme.pt(14)
                         elide: Text.ElideRight
                         Layout.preferredWidth: 170
                     }
@@ -93,7 +93,7 @@ KPage {
                         text: w.auto ? Backend.convert(r.modelData[1]) : r.modelData[1]
                         color: Theme.ink
                         font.family: Theme.bangla
-                        font.pixelSize: 16
+                        font.pointSize: Theme.pt(16)
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -102,7 +102,7 @@ KPage {
                         text: r.modelData[1]
                         color: Theme.muted
                         font.family: Theme.sans
-                        font.pixelSize: 12
+                        font.pointSize: Theme.pt(12)
                     }
                     KButton {
                         text: "Delete"
@@ -119,7 +119,7 @@ KPage {
                   : "Nothing learned yet. Pick a word that is not first in the list, and it shows up here."
             color: Theme.muted
             font.family: Theme.sans
-            font.pixelSize: 14
+            font.pointSize: Theme.pt(14)
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
             Layout.margins: 18

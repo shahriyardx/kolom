@@ -21,4 +21,8 @@ QtObject {
     readonly property string sans: "Noto Sans"
     readonly property string bangla: "Noto Serif Bengali"
     readonly property int radius: 12
+    // Follow the desktop's font size and DPI: designs are in pixels at the
+    // usual 10.5 pt (14 px) desktop font, and pt() turns them into points.
+    readonly property real basePt: Qt.application.font.pointSize > 0 ? Qt.application.font.pointSize : 10.5
+    function pt(px) { return px * basePt / 14 }
 }

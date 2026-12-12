@@ -31,7 +31,7 @@ Rectangle {
                     text: "ক"
                     color: Theme.bg
                     font.family: Theme.bangla
-                    font.pixelSize: 24
+                    font.pointSize: Theme.pt(24)
                     font.weight: Font.Bold
                 }
                 Rectangle {
@@ -44,8 +44,8 @@ Rectangle {
             }
             ColumnLayout {
                 spacing: 0
-                Text { text: "Kolom"; color: Theme.ink; font.family: Theme.sans; font.pixelSize: 17; font.weight: Font.DemiBold }
-                Text { text: "কলম"; color: Theme.muted; font.family: Theme.bangla; font.pixelSize: 12 }
+                Text { text: "Kolom"; color: Theme.ink; font.family: Theme.sans; font.pointSize: Theme.pt(17); font.weight: Font.DemiBold }
+                Text { text: "কলম"; color: Theme.muted; font.family: Theme.bangla; font.pointSize: Theme.pt(12) }
             }
         }
 
@@ -57,7 +57,7 @@ Rectangle {
                 required property var modelData
                 readonly property bool on: index === bar.current
                 Layout.fillWidth: true
-                implicitHeight: 42
+                implicitHeight: Math.max(42, contentItem.implicitHeight + 16)
                 text: modelData.title
                 Accessible.name: modelData.title
                 onClicked: bar.picked(index)
@@ -68,7 +68,7 @@ Rectangle {
                         color: Theme.ink
                         opacity: d.on ? 1 : 0.78
                         font.family: Theme.sans
-                        font.pixelSize: 14
+                        font.pointSize: Theme.pt(14)
                         font.weight: d.on ? Font.DemiBold : Font.Normal
                         Layout.fillWidth: true
                     }
@@ -77,7 +77,7 @@ Rectangle {
                         visible: d.on
                         color: Theme.accent
                         font.family: Theme.bangla
-                        font.pixelSize: 12
+                        font.pointSize: Theme.pt(12)
                     }
                 }
                 background: Rectangle {
@@ -101,7 +101,7 @@ Rectangle {
             text: "v" + JSON.parse(Backend.state).version
             color: Theme.muted
             font.family: Theme.sans
-            font.pixelSize: 11
+            font.pointSize: Theme.pt(11)
             Layout.leftMargin: 8
         }
     }

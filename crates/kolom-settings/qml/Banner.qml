@@ -23,7 +23,7 @@ Rectangle {
             text: b.text
             color: Theme.ink
             font.family: Theme.sans
-            font.pixelSize: 13
+            font.pointSize: Theme.pt(13)
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

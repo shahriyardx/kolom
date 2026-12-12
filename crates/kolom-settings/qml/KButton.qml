@@ -6,7 +6,7 @@ Button {
     id: k
     property bool primary: false
     font.family: Theme.sans
-    font.pixelSize: 13
+    font.pointSize: Theme.pt(13)
     font.weight: Font.Medium
     leftPadding: 14
     rightPadding: 14

@@ -25,7 +25,7 @@ Item {
             text: row.title
             color: Theme.ink
             font.family: Theme.sans
-            font.pixelSize: 14
+            font.pointSize: Theme.pt(14)
             font.weight: Font.Medium
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
@@ -35,7 +35,7 @@ Item {
             visible: text !== ""
             color: Theme.muted
             font.family: Theme.sans
-            font.pixelSize: 12
+            font.pointSize: Theme.pt(12)
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

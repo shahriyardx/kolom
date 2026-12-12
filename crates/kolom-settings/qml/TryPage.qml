@@ -11,10 +11,12 @@ KPage {
     KField {
         id: input
         Layout.fillWidth: true
-        font.pixelSize: 17
+        font.pointSize: Theme.pt(17)
         placeholderText: "ami banglay gan gai"
         Accessible.name: "Type here"
         focus: true
+        // Private: an input method (Kolom too) must not learn from this box.
+        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
         onTextChanged: t.res = JSON.parse(Backend.preview(text))
     }
     Card {
@@ -22,7 +24,7 @@ KPage {
             text: t.res.text !== "" ? t.res.text : "আমি বাংলায় গান গাই"
             color: t.res.text !== "" ? Theme.ink : Theme.line
             font.family: Theme.bangla
-            font.pixelSize: 30
+            font.pointSize: Theme.pt(30)
             lineHeight: 1.25
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
@@ -51,7 +53,7 @@ KPage {
                     text: parent.modelData
                     color: parent.on ? Theme.onAccent : Theme.ink
                     font.family: Theme.bangla
-                    font.pixelSize: 17
+                    font.pointSize: Theme.pt(17)
                 }
             }
         }

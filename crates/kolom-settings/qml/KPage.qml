@@ -28,14 +28,14 @@ ScrollView {
                 text: p.bn
                 color: Theme.accent
                 font.family: Theme.bangla
-                font.pixelSize: 16
+                font.pointSize: Theme.pt(16)
                 Layout.topMargin: -4
             }
             Text {
                 text: p.title
                 color: Theme.ink
                 font.family: Theme.sans
-                font.pixelSize: 28
+                font.pointSize: Theme.pt(28)
                 font.weight: Font.DemiBold
                 Layout.topMargin: -6
             }
@@ -44,7 +44,7 @@ ScrollView {
                 visible: text !== ""
                 color: Theme.muted
                 font.family: Theme.sans
-                font.pixelSize: 14
+                font.pointSize: Theme.pt(14)
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
                 Layout.bottomMargin: 10

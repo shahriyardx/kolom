@@ -177,6 +177,10 @@ impl Session {
     /// Record an engine problem for the settings app.
     pub fn note_engine_error(&mut self, message: String) {
         self.status.engine_error = Some(message);
+        self.status.engine_error_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs());
         self.status.write(&self.paths.status_file());
     }
 
@@ -405,6 +409,7 @@ mod tests {
         assert_eq!(s.commit(2), "পরশন");
         assert!(!s.in_session());
         assert!(s.status().engine_error.is_some());
+        assert!(s.status().engine_error_at.is_some(), "errors carry a time, so a new one shows after dismissing");
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 

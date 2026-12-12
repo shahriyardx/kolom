@@ -13,6 +13,9 @@ pub struct Status {
     pub moved_files: Vec<String>,
     /// The last engine problem (a caught crash, a failed save), or None.
     pub engine_error: Option<String>,
+    /// When `engine_error` happened (unix seconds), so the settings app can
+    /// tell a new problem from one the user already dismissed.
+    pub engine_error_at: Option<u64>,
 }
 
 impl Status {
@@ -53,6 +56,7 @@ mod tests {
             settings_error: Some("line 2".into()),
             moved_files: vec!["/x.broken-1".into()],
             engine_error: None,
+            engine_error_at: None,
         };
         s.write(&p);
         assert_eq!(Status::read(&p), s);

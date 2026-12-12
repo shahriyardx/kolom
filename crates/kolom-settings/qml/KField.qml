@@ -9,7 +9,7 @@ TextField {
     selectionColor: Theme.accent
     selectedTextColor: Theme.onAccent
     font.family: Theme.sans
-    font.pixelSize: 14
+    font.pointSize: Theme.pt(14)
     leftPadding: 12
     rightPadding: 12
     background: Rectangle {

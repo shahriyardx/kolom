@@ -63,7 +63,7 @@ KPage {
                       : "You used OpenBangla Keyboard before. Copy its learned words and autocorrect entries into Kolom?"
                 color: Theme.ink
                 font.family: Theme.sans
-                font.pixelSize: 14
+                font.pointSize: Theme.pt(14)
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

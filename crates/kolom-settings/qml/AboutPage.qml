@@ -32,14 +32,14 @@ KPage {
                         text: row.modelData[0]
                         color: Theme.muted
                         font.family: Theme.sans
-                        font.pixelSize: 13
+                        font.pointSize: Theme.pt(13)
                         Layout.preferredWidth: 200
                     }
                     Text {
                         text: row.modelData[1]
                         color: Theme.ink
                         font.family: Theme.sans
-                        font.pixelSize: 14
+                        font.pointSize: Theme.pt(14)
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }

@@ -26,8 +26,8 @@ pub fn paths() -> Paths {
     }
 }
 
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+fn now_nanos() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
 }
 
 /// Turn one setting on or off in config.toml, keeping comments and other keys.
@@ -43,13 +43,22 @@ pub fn set_setting(paths: &Paths, key: &str, on: bool) -> Result<(), String> {
         Err(e) => return Err(e.to_string()),
     };
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    doc[section][name] = toml_edit::value(on);
+    let root = doc.as_table_mut();
+    if !root.contains_key(section) {
+        root.insert(section, toml_edit::table());
+    }
+    let table = root
+        .get_mut(section)
+        .and_then(|item| item.as_table_like_mut())
+        .ok_or_else(|| format!("“{section}” in config.toml is not a section"))?;
+    table.insert(name, toml_edit::value(on));
     write_atomic(&paths.config_file, doc.to_string().as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Move config.toml aside as config.toml.old-<seconds>; Kolom then uses the defaults.
 pub fn reset_settings(paths: &Paths) {
-    let old = paths.config_file.with_file_name(format!("config.toml.old-{}", now()));
+    // Nanoseconds: two resets in one second must not overwrite the first backup.
+    let old = paths.config_file.with_file_name(format!("config.toml.old-{}", now_nanos()));
     let _ = fs::rename(&paths.config_file, old);
 }
 
@@ -66,12 +75,19 @@ fn dismissed(paths: &Paths) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// An engine error is dismissed together with its time, so the same message
+/// raised again later shows again.
+fn engine_error_key(status: &Status) -> Option<String> {
+    let at = status.engine_error_at.unwrap_or(0);
+    status.engine_error.as_ref().map(|e| format!("{e}@{at}"))
+}
+
 /// Hide the current moved-file and engine problems.
 pub fn dismiss_problems(paths: &Paths) {
     let status = Status::read(&paths.status_file());
     let mut list = dismissed(paths);
+    list.extend(engine_error_key(&status));
     list.extend(status.moved_files);
-    list.extend(status.engine_error);
     if let Ok(bytes) = serde_json::to_vec(&list) {
         let _ = write_atomic(&dismissed_file(paths), &bytes);
     }
@@ -85,8 +101,11 @@ pub fn state_json(paths: &Paths, openbangla: Option<&Path>) -> String {
     };
     let status = Status::read(&paths.status_file());
     let hidden = dismissed(paths);
-    let moved: Vec<String> = status.moved_files.into_iter().filter(|m| !hidden.contains(m)).collect();
-    let engine_error = status.engine_error.filter(|e| !hidden.contains(e)).unwrap_or_default();
+    let moved: Vec<String> = status.moved_files.iter().filter(|m| !hidden.contains(m)).cloned().collect();
+    let engine_error = match engine_error_key(&status) {
+        Some(key) if !hidden.contains(&key) => status.engine_error.clone().unwrap_or_default(),
+        _ => String::new(),
+    };
     serde_json::json!({
         "settings": settings,
         "settings_error": settings_error,
@@ -138,7 +157,23 @@ pub struct Preview {
 /// Type `input` into a fresh session with the user's settings and files.
 /// Words end without learning, so the Try it box never changes learned words.
 pub fn preview(paths: &Paths, input: &str) -> Preview {
-    let mut s = Session::new(paths.clone());
+    // Work on a copy of the word files, so the Try it box never moves, rewrites
+    // or reports on the user's real files (spec §4.4).
+    let scratch = Paths {
+        config_file: paths.config_file.clone(),
+        data_dir: paths.state_dir.join("preview/data"),
+        state_dir: paths.state_dir.join("preview/state"),
+    };
+    let _ = fs::create_dir_all(&scratch.data_dir);
+    for (from, to) in [
+        (paths.autocorrect_file(), scratch.autocorrect_file()),
+        (paths.learned_file(), scratch.learned_file()),
+    ] {
+        if fs::copy(&from, &to).is_err() {
+            let _ = fs::remove_file(&to);
+        }
+    }
+    let mut s = Session::new(scratch);
     let mut text = String::new();
     for c in input.chars() {
         if s.key(c, s.view().selected) {
@@ -182,6 +217,8 @@ pub fn words_json(paths: &Paths, kind: &str) -> String {
 
 fn edit_words(paths: &Paths, kind: &str, f: impl FnOnce(&mut std::collections::BTreeMap<String, String>)) {
     if let Some(file) = word_file(paths, kind) {
+        // A broken file would read as empty and be overwritten: keep it aside first.
+        kolom_core::files::quarantine_if_broken(&file);
         let mut map = read_map(&file);
         f(&mut map);
         let _ = write_map(&file, &map);
@@ -324,6 +361,7 @@ mod tests {
             settings_error: None,
             moved_files: vec!["/x/autocorrect.json.broken-1".into()],
             engine_error: Some("Could not save learned words.".into()),
+            engine_error_at: Some(1),
         }
         .write(&p.status_file());
         let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
@@ -441,5 +479,77 @@ mod tests {
         let (_d2, p2) = root();
         skip_import(&p2);
         assert!(!import_offer(&p2, Some(ob.path())));
+    }
+    #[test]
+    fn preview_does_not_touch_real_files() {
+        let (_d, p) = root();
+        fs::create_dir_all(&p.data_dir).unwrap();
+        fs::write(p.autocorrect_file(), "{broken").unwrap();
+        preview(&p, "ami ");
+        assert_eq!(fs::read_to_string(p.autocorrect_file()).unwrap(), "{broken", "not moved aside");
+        assert!(!p.status_file().exists(), "status.json not written");
+    }
+
+    #[test]
+    fn a_new_engine_error_shows_after_dismissing_an_old_one() {
+        let (_d, p) = root();
+        let raise = |at| {
+            Status { engine_error: Some("Could not save learned words.".into()), engine_error_at: Some(at), ..Status::default() }
+                .write(&p.status_file())
+        };
+        raise(100);
+        dismiss_problems(&p);
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        assert_eq!(v["engine_error"], "");
+        raise(200);
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        assert_eq!(v["engine_error"], "Could not save learned words.");
+    }
+
+    #[test]
+    fn set_setting_on_a_non_table_section_is_an_error_not_a_panic() {
+        let (_d, p) = root();
+        for text in ["suggestions = 1\n", "suggestions = [1]\n", "[[suggestions]]\nemoji = true\n"] {
+            fs::write(&p.config_file, text).unwrap();
+            assert!(set_setting(&p, "suggestions.emoji", true).is_err(), "{text}");
+            assert_eq!(fs::read_to_string(&p.config_file).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn new_sections_are_written_as_tables() {
+        let (_d, p) = root();
+        set_setting(&p, "suggestions.emoji", true).unwrap();
+        let text = fs::read_to_string(&p.config_file).unwrap();
+        assert!(text.contains("[suggestions]"), "{text}");
+    }
+
+    #[test]
+    fn two_resets_keep_both_backups() {
+        let (_d, p) = root();
+        fs::write(&p.config_file, "# first").unwrap();
+        reset_settings(&p);
+        fs::write(&p.config_file, "# second").unwrap();
+        reset_settings(&p);
+        let backups: Vec<String> = fs::read_dir(p.config_file.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with("config.toml.old-"))
+            .map(|e| fs::read_to_string(e.path()).unwrap())
+            .collect();
+        assert_eq!(backups.len(), 2, "{backups:?}");
+    }
+
+    #[test]
+    fn editing_a_broken_word_file_keeps_a_backup() {
+        let (_d, p) = root();
+        fs::create_dir_all(&p.data_dir).unwrap();
+        fs::write(p.learned_file(), "{broken but precious").unwrap();
+        remove_word(&p, "learned", "x");
+        let kept = fs::read_dir(&p.data_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| fs::read_to_string(e.path()).map(|t| t == "{broken but precious").unwrap_or(false));
+        assert!(kept, "the broken file was kept somewhere");
     }
 }
