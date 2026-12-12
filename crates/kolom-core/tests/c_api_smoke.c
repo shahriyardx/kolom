@@ -26,6 +26,9 @@ int main(void) {
   assert(!kolom_handle(s, KOLOM_KEY_SPACE, 0, 0, &commit));
   assert(strcmp(commit, "প্রশ্ন") == 0);
   kolom_string_free(commit);
+  /* The next-word list may show: Escape closes it. */
+  kolom_handle(s, KOLOM_KEY_ESCAPE, 0, 0, &commit);
+  kolom_string_free(commit);
   assert(!kolom_in_session(s));
   kolom_session_free(s);
   puts("c_api_smoke: ok");
