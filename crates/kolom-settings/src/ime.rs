@@ -36,7 +36,7 @@ pub fn add_to_fcitx5() -> Result<String, String> {
     let group = fcitx("CurrentInputMethodGroup", &[])
         .map_err(|_| "fcitx5 is not running. Start it, then try again.".to_string())?;
     let group = parse_gvariant_strings(&group).into_iter().next().unwrap_or_else(|| "Default".into());
-    let info = fcitx("GetInputMethodGroupInfo", &[&group])?;
+    let info = fcitx("InputMethodGroupInfo", &[&group])?;
     let (layout, mut ims) = parse_fcitx5_group(&info).ok_or("fcitx5 gave an answer Kolom does not understand.")?;
     if ims.iter().any(|(im, _)| im == "kolom") {
         return Ok("Kolom is already in fcitx5.".into());
@@ -172,9 +172,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fake(dir.path(), "gdbus", &[
             ("CurrentInputMethodGroup", "('Default',)"),
-            ("GetInputMethodGroupInfo", "('us', [('keyboard-us', '')])"),
+            ("InputMethodGroupInfo", "('us', [('keyboard-us', '')])"),
             ("SetInputMethodGroupInfo", "()"),
-        ], None);
+        ], Some("GetInputMethodGroupInfo"));
         let msg = with_path(dir.path(), || add_to_fcitx5()).unwrap();
         assert!(msg.contains("fcitx5"), "{msg}");
         let log = std::fs::read_to_string(dir.path().join("log")).unwrap();
@@ -186,8 +186,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fake(dir.path(), "gdbus", &[
             ("CurrentInputMethodGroup", "('Default',)"),
-            ("GetInputMethodGroupInfo", "('us', [('keyboard-us', ''), ('kolom', '')])"),
-        ], None);
+            ("InputMethodGroupInfo", "('us', [('keyboard-us', ''), ('kolom', '')])"),
+        ], Some("GetInputMethodGroupInfo"));
         with_path(dir.path(), || add_to_fcitx5()).unwrap();
         let log = std::fs::read_to_string(dir.path().join("log")).unwrap();
         assert!(!log.contains("SetInputMethodGroupInfo"), "{log}");
@@ -250,9 +250,9 @@ mod tests {
         fake(dir.path(), "gdbus", &[
             ("NameHasOwner", "(true,)"),
             ("CurrentInputMethodGroup", "('Default',)"),
-            ("GetInputMethodGroupInfo", "('us', [('keyboard-us', '')])"),
+            ("InputMethodGroupInfo", "('us', [('keyboard-us', '')])"),
             ("SetInputMethodGroupInfo", "()"),
-        ], None);
+        ], Some("GetInputMethodGroupInfo"));
         with_path(dir.path(), || add_kolom()).unwrap();
         let log = std::fs::read_to_string(dir.path().join("log")).unwrap();
         assert!(log.contains("SetInputMethodGroupInfo"), "{log}");
