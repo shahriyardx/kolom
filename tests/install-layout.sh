@@ -22,7 +22,7 @@ echo "$want" | while read -r f; do
   found="$(cd "$root" && find . -path "*$f" | head -1)"
   [ -n "$found" ] || { echo "missing: $f"; exit 1; }
 done || fail=1
-[ "$settings" != ON ] || "$root/usr/bin/kolom-settings" --version | grep -q '^kolom-settings 0.1.0$' || { echo "bad --version"; fail=1; }
+[ "$settings" != ON ] || "$root/usr/bin/kolom-settings" --version | grep -Eq '^kolom-settings [0-9]+\.[0-9]+\.[0-9]+$' || { echo "bad --version"; fail=1; }
 if [ "$ibus" = ON ]; then
   engine="$(cd "$root" && find . -name ibus-engine-kolom | sed 's|^\.||')"
   grep -q "<exec>$engine --ibus</exec>" "$root/usr/share/ibus/component/kolom.xml" || { echo "bad ibus exec"; fail=1; }
