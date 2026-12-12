@@ -60,6 +60,7 @@ if(PYTHON3)
   add_test(NAME third_party_licenses_current
            COMMAND "${PYTHON3}" tools/third-party-licenses.py --check
            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+  set_tests_properties(third_party_licenses_current PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 install(FILES data/kolom-settings.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" COMPONENT kolom)

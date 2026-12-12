@@ -74,6 +74,10 @@ def render() -> str:
 
 
 def main() -> None:
+    if "--check" in sys.argv and not SPDX.is_dir():
+        # Package builds in containers lack the SPDX texts: ctest shows "skipped".
+        print("skipped: no SPDX licence texts on this machine")
+        sys.exit(77)
     text = render()
     if "--check" in sys.argv:
         if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
