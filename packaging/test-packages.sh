@@ -1,15 +1,17 @@
 #!/bin/sh
 # Installs the packages from dist/ into a clean container and checks them.
 # Usage: packaging/test-packages.sh deb|rpm|arch
+# The container images leave out documentation; the installs here keep it,
+# as real systems do, so the licence files can be checked.
 set -eu
 kind="$1"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
 case "$kind" in
   deb)  image=docker.io/library/ubuntu:26.04
-        install='. /packaging/containers/ubuntu-mirror.sh && apt-get update -qq && apt-get install -y -qq /dist/*.deb dbus-daemon' ;;
+        install='rm -f /etc/dpkg/dpkg.cfg.d/excludes && . /packaging/containers/ubuntu-mirror.sh && apt-get update -qq && apt-get install -y -qq /dist/*.deb dbus-daemon' ;;
   rpm)  image=registry.fedoraproject.org/fedora:latest
-        install='dnf -y -q install /dist/*.rpm dbus-daemon' ;;
+        install='dnf -y -q --setopt=tsflags= install /dist/*.rpm dbus-daemon' ;;
   arch) image=ghcr.io/archlinux/archlinux:latest
         install='pacman -Sy --noconfirm --needed dbus >/dev/null && pacman -U --noconfirm /dist/*.pkg.tar.zst' ;;
 esac
