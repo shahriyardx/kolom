@@ -32,6 +32,9 @@ pub mod qobject {
         #[qinvokable]
         fn set(self: Pin<&mut Backend>, key: &QString, on: bool) -> QString;
         #[qinvokable]
+        #[cxx_name = "setNumber"]
+        fn set_number(self: Pin<&mut Backend>, key: &QString, value: i32) -> QString;
+        #[qinvokable]
         #[cxx_name = "resetSettings"]
         fn reset_settings(self: Pin<&mut Backend>);
         #[qinvokable]
@@ -106,6 +109,13 @@ impl qobject::Backend {
     /// Returns "" or an error message for people.
     fn set(mut self: Pin<&mut Self>, key: &QString, on: bool) -> QString {
         let result = app::set_setting(&self.rust().paths, &key.to_string(), on);
+        self.as_mut().refresh();
+        QString::from(&result.err().unwrap_or_default())
+    }
+
+    /// Returns "" or an error message for people.
+    fn set_number(mut self: Pin<&mut Self>, key: &QString, value: i32) -> QString {
+        let result = app::set_number(&self.rust().paths, &key.to_string(), value.into());
         self.as_mut().refresh();
         QString::from(&result.err().unwrap_or_default())
     }

@@ -147,7 +147,7 @@ impl Session {
         let riti_index = self.view.riti_index.get(shown).copied().unwrap_or(0);
         // riti saves learned words with unwrap(): a read-only data dir panics.
         // The text must still be typed.
-        if !learn {
+        if !learn || !self.settings.typing.learn {
             self.ctx.finish_input_session();
             self.view = View::default();
             self.typed.clear();
@@ -224,10 +224,23 @@ impl Session {
         }
     }
 
+    /// The typing switches: English digits, dari, taka.
+    fn localize(&self, word: &str) -> String {
+        let t = &self.settings.typing;
+        word.chars()
+            .map(|c| match c {
+                '০'..='৯' if t.english_digits => char::from(b'0' + (c as u32 - '০' as u32) as u8),
+                '।' if !t.dari => '.',
+                '৳' if !t.taka => '$',
+                c => c,
+            })
+            .collect()
+    }
+
     fn set_view(&mut self, s: &Suggestion) {
         if s.is_lonely() {
             self.view = View {
-                candidates: vec![s.get_lonely_suggestion().to_owned()],
+                candidates: vec![self.localize(s.get_lonely_suggestion())],
                 selected: 0,
                 aux: self.typed.clone(),
                 lonely: true,
@@ -248,12 +261,28 @@ impl Session {
             candidates = all.to_vec();
             riti_index = (0..all.len()).collect();
         }
+        // Typing switches act on riti's output. Changing a candidate's text
+        // can make two the same: keep the first.
+        let mut seen = std::collections::HashSet::new();
+        let (mut candidates, mut riti_index): (Vec<String>, Vec<usize>) = candidates
+            .into_iter()
+            .zip(riti_index)
+            .map(|(w, i)| (self.localize(&w), i))
+            .filter(|(w, _)| seen.insert(w.clone()))
+            .unzip();
         let previous = s.previously_selected_index();
-        let selected = riti_index.iter().position(|&i| i == previous).unwrap_or(0);
+        let mut selected = riti_index.iter().position(|&i| i == previous).unwrap_or(0);
+        let size = self.settings.list.size();
+        if selected >= size {
+            selected = 0;
+        }
+        candidates.truncate(size);
+        riti_index.truncate(size);
+        let aux = if self.settings.list.show_typed { s.get_auxiliary_text().to_owned() } else { String::new() };
         self.view = View {
             candidates,
             selected,
-            aux: s.get_auxiliary_text().to_owned(),
+            aux,
             lonely: false,
             riti_index,
         };
@@ -275,6 +304,69 @@ mod tests {
         for c in word.chars() {
             assert!(s.key(c, s.view().selected), "{c:?}");
         }
+    }
+
+    fn first(s: &Session) -> String {
+        s.view().candidates[0].clone()
+    }
+
+    #[test]
+    fn digits_are_bangla_unless_english_digits() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "2025");
+        assert_eq!(first(&s), "২০২৫");
+        let (_d, mut s) = session_with("[typing]\nenglish_digits = true\n");
+        type_word(&mut s, "2025");
+        assert_eq!(first(&s), "2025");
+    }
+
+    #[test]
+    fn full_stop_is_dari_unless_turned_off() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "ami.");
+        assert!(first(&s).ends_with('।'), "{:?}", s.view().candidates);
+        let (_d, mut s) = session_with("[typing]\ndari = false\n");
+        type_word(&mut s, "ami.");
+        assert!(first(&s).ends_with('.'), "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn dollar_is_taka_unless_turned_off() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "$");
+        assert_eq!(first(&s), "৳");
+        let (_d, mut s) = session_with("[typing]\ntaka = false\n");
+        type_word(&mut s, "$");
+        assert_eq!(first(&s), "$");
+    }
+
+    #[test]
+    fn learning_off_saves_nothing() {
+        let (_d, mut s) = session_with("[typing]\nlearn = false\n");
+        type_word(&mut s, "proshno");
+        assert_eq!(s.commit(2), "পরশন");
+        assert!(!s.paths.learned_file().exists());
+    }
+
+    #[test]
+    fn english_word_keeps_capital_letters() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "Dhaka");
+        assert_eq!(s.view().candidates.last().unwrap(), "Dhaka");
+    }
+
+    #[test]
+    fn list_size_limits_the_list() {
+        let (_d, mut s) = session_with("[list]\nsize = 3\n");
+        type_word(&mut s, "proshno");
+        assert_eq!(s.view().candidates.len(), 3);
+    }
+
+    #[test]
+    fn typed_letters_hidden_when_show_typed_is_off() {
+        let (_d, mut s) = session_with("[list]\nshow_typed = false\n");
+        type_word(&mut s, "proshno");
+        assert_eq!(s.view().aux, "");
     }
 
     #[test]

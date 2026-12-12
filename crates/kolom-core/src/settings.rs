@@ -22,11 +22,15 @@ pub struct Suggestions {
     pub include_english: bool,
     /// false: type the top suggestion directly, no list.
     pub show_list: bool,
+    /// After a space, show words that often come next.
+    pub next_word: bool,
+    /// Also match near spellings (o/a, i/ee, u/oo, double letters).
+    pub near_spellings: bool,
 }
 
 impl Default for Suggestions {
     fn default() -> Self {
-        Suggestions { emoji: false, include_english: true, show_list: true }
+        Suggestions { emoji: false, include_english: true, show_list: true, next_word: true, near_spellings: true }
     }
 }
 
@@ -35,11 +39,19 @@ impl Default for Suggestions {
 pub struct Typing {
     /// " and ' become curly quotes.
     pub smart_quotes: bool,
+    /// 123 instead of ১২৩.
+    pub english_digits: bool,
+    /// "." types । (false: types ".").
+    pub dari: bool,
+    /// "$" types ৳ (false: types "$").
+    pub taka: bool,
+    /// Learn picks and count typed words.
+    pub learn: bool,
 }
 
 impl Default for Typing {
     fn default() -> Self {
-        Typing { smart_quotes: true }
+        Typing { smart_quotes: true, english_digits: false, dari: true, taka: true, learn: true }
     }
 }
 
@@ -50,11 +62,24 @@ pub struct List {
     pub horizontal: bool,
     /// Enter types the selected word (true) or the typed English text (false).
     pub enter_commits: bool,
+    /// How many suggestions to show; see `size()`.
+    pub size: u8,
+    /// 1–9 pick from the open list.
+    pub number_keys: bool,
+    /// Show the typed English letters above the list.
+    pub show_typed: bool,
+}
+
+impl List {
+    /// The list size, kept between 3 and 9.
+    pub fn size(&self) -> usize {
+        self.size.clamp(3, 9) as usize
+    }
 }
 
 impl Default for List {
     fn default() -> Self {
-        List { horizontal: true, enter_commits: true }
+        List { horizontal: true, enter_commits: true, size: 9, number_keys: false, show_typed: true }
     }
 }
 
@@ -97,6 +122,23 @@ mod tests {
         let p = dir.path().join("config.toml");
         std::fs::write(&p, text).unwrap();
         p
+    }
+
+    #[test]
+    fn new_switch_defaults() {
+        let s = Settings::default();
+        assert!(!s.typing.english_digits && s.typing.dari && s.typing.taka && s.typing.learn);
+        assert!(s.suggestions.next_word && s.suggestions.near_spellings);
+        assert_eq!(s.list.size, 9);
+        assert!(!s.list.number_keys && s.list.show_typed);
+    }
+
+    #[test]
+    fn list_size_is_kept_between_3_and_9() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load(&write(&dir, "[list]\nsize = 1\n")).unwrap().list.size(), 3);
+        assert_eq!(load(&write(&dir, "[list]\nsize = 40\n")).unwrap().list.size(), 9);
+        assert_eq!(load(&write(&dir, "[list]\nsize = 5\n")).unwrap().list.size(), 5);
     }
 
     #[test]

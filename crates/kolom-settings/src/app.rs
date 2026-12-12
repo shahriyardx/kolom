@@ -9,13 +9,21 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Every switch the app shows, as (section, key) in config.toml.
-pub const KEYS: [(&str, &str); 6] = [
+pub const KEYS: [(&str, &str); 14] = [
     ("suggestions", "emoji"),
     ("suggestions", "include_english"),
     ("suggestions", "show_list"),
+    ("suggestions", "next_word"),
+    ("suggestions", "near_spellings"),
     ("typing", "smart_quotes"),
+    ("typing", "english_digits"),
+    ("typing", "dari"),
+    ("typing", "taka"),
+    ("typing", "learn"),
     ("list", "horizontal"),
     ("list", "enter_commits"),
+    ("list", "number_keys"),
+    ("list", "show_typed"),
 ];
 
 /// The normal XDG paths, or all files under `$KOLOM_ROOT` (tests, screenshots).
@@ -33,10 +41,25 @@ fn now_nanos() -> u128 {
 /// Turn one setting on or off in config.toml, keeping comments and other keys.
 /// Refuses unknown keys and a file that does not parse (it would be lost).
 pub fn set_setting(paths: &Paths, key: &str, on: bool) -> Result<(), String> {
-    let (section, name) = key
-        .split_once('.')
-        .filter(|k| KEYS.contains(k))
-        .ok_or_else(|| format!("Unknown setting: {key}"))?;
+    key.split_once('.').filter(|k| KEYS.contains(k)).ok_or_else(|| format!("Unknown setting: {key}"))?;
+    edit_config(paths, key, toml_edit::value(on))
+}
+
+/// Set a number in config.toml. Only `list.size` (3–9) is a number.
+pub fn set_number(paths: &Paths, key: &str, value: i64) -> Result<(), String> {
+    if key != "list.size" {
+        return Err(format!("Unknown setting: {key}"));
+    }
+    if !(3..=9).contains(&value) {
+        return Err("The list shows 3 to 9 words.".into());
+    }
+    edit_config(paths, key, toml_edit::value(value))
+}
+
+/// Write one value into config.toml, keeping comments and other keys.
+/// Refuses a file that does not parse (it would be lost).
+fn edit_config(paths: &Paths, key: &str, value: toml_edit::Item) -> Result<(), String> {
+    let (section, name) = key.split_once('.').ok_or_else(|| format!("Unknown setting: {key}"))?;
     let text = match fs::read_to_string(&paths.config_file) {
         Ok(t) => t,
         Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
@@ -51,7 +74,7 @@ pub fn set_setting(paths: &Paths, key: &str, on: bool) -> Result<(), String> {
         .get_mut(section)
         .and_then(|item| item.as_table_like_mut())
         .ok_or_else(|| format!("“{section}” in config.toml is not a section"))?;
-    table.insert(name, toml_edit::value(on));
+    table.insert(name, value);
     write_atomic(&paths.config_file, doc.to_string().as_bytes()).map_err(|e| e.to_string())
 }
 
@@ -551,5 +574,26 @@ mod tests {
             .filter_map(|e| e.ok())
             .any(|e| fs::read_to_string(e.path()).map(|t| t == "{broken but precious").unwrap_or(false));
         assert!(kept, "the broken file was kept somewhere");
+    }
+
+    #[test]
+    fn new_switches_can_be_set() {
+        let (_d, p) = root();
+        for key in ["typing.english_digits", "typing.dari", "typing.taka", "typing.learn",
+                    "suggestions.next_word", "suggestions.near_spellings", "list.number_keys", "list.show_typed"] {
+            set_setting(&p, key, false).unwrap_or_else(|e| panic!("{key}: {e}"));
+        }
+        let s = kolom_core::settings::load(&p.config_file).unwrap();
+        assert!(!s.typing.learn && !s.suggestions.next_word && !s.list.show_typed);
+    }
+
+    #[test]
+    fn list_size_is_set_within_3_to_9() {
+        let (_d, p) = root();
+        set_number(&p, "list.size", 5).unwrap();
+        assert_eq!(kolom_core::settings::load(&p.config_file).unwrap().list.size, 5);
+        assert!(set_number(&p, "list.size", 12).is_err());
+        assert!(set_number(&p, "list.size", 2).is_err());
+        assert!(set_number(&p, "typing.dari", 1).is_err(), "only list.size is a number");
     }
 }
