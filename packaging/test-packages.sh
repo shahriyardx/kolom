@@ -1,0 +1,28 @@
+#!/bin/sh
+# Installs the packages from dist/ into a clean container and checks them.
+# Usage: packaging/test-packages.sh deb|rpm|arch
+set -eu
+kind="$1"
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/.." && pwd)"
+case "$kind" in
+  deb)  image=docker.io/library/ubuntu:26.04
+        install='. /packaging/containers/ubuntu-mirror.sh && apt-get update -qq && apt-get install -y -qq /dist/*.deb dbus-daemon' ;;
+  rpm)  image=registry.fedoraproject.org/fedora:latest
+        install='dnf -y -q install /dist/*.rpm dbus-daemon' ;;
+  arch) image=ghcr.io/archlinux/archlinux:latest
+        install='pacman -Sy --noconfirm --needed dbus >/dev/null && pacman -U --noconfirm /dist/*.pkg.tar.zst' ;;
+esac
+exec podman run --rm -v "$repo/dist:/dist:ro,Z" -v "$here:/packaging:ro,Z" "$image" sh -c "
+set -eu
+$install >/tmp/install.log 2>&1 || { tail -30 /tmp/install.log; exit 1; }
+fail=0
+check() { if eval \"\$2\" >/tmp/check.log 2>&1; then echo \"ok   \$1\"; else echo \"FAIL \$1\"; tail -5 /tmp/check.log; fail=1; fi; }
+check 'settings app runs' 'kolom-settings --version | grep -q 0.1.0'
+check 'settings app QML loads' 'cd /tmp && KOLOM_ROOT=/tmp/k KOLOM_SHOT=/tmp/shot.png QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 30 kolom-settings && test -s /tmp/shot.png'
+check 'fcitx5 add-on links' 'so=\$(find / -path /proc -prune -o -name kolom.so -path \"*fcitx5*\" -print | head -1); test -n \"\$so\" && ! ldd \"\$so\" | grep -q \"not found\"'
+check 'ibus finds the engine' 'HOME=/tmp/h dbus-run-session -- sh -c \"ibus-daemon --panel=disable --daemonize --cache=none; for i in \\\$(seq 100); do [ \\\"\\\$(ibus address)\\\" != \\\"(null)\\\" ] && break; sleep 0.1; done; ibus list-engine | grep -q kolom\"'
+check 'bridges need kolom' 'case $kind in deb) dpkg -s fcitx5-kolom ibus-kolom | grep -q \"Depends:.*kolom (= \";; rpm) rpm -q --requires fcitx5-kolom ibus-kolom | grep -q \"^kolom = \";; arch) pacman -Qi fcitx5-kolom ibus-kolom | grep -q \"Depends On.*kolom=\";; esac'
+[ \$fail = 0 ] && echo PASSED || echo FAILED
+exit \$fail
+"
