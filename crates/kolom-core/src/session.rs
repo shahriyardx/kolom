@@ -32,6 +32,8 @@ pub struct Session {
     // What the user typed in this word. riti has no auxiliary text when the
     // list is off, and Enter with enter_commits = false must type this.
     pub(crate) typed: String,
+    /// `\` English mode: the text after the `\`.
+    pub(crate) english: Option<String>,
     // Last seen file stamps, to spot outside changes (Task 6).
     config_stamp: Stamp,
     learned_stamp: Stamp,
@@ -41,6 +43,10 @@ pub struct Session {
 }
 
 impl View {
+    /// A view with one word and no list.
+    pub(crate) fn lonely_text(text: String) -> View {
+        View { candidates: vec![text], selected: 0, aux: String::new(), lonely: true, riti_index: vec![0] }
+    }
     /// The text shown in the app, underlined: the highlighted candidate.
     pub fn preedit(&self) -> &str {
         self.candidates.get(self.selected).map(String::as_str).unwrap_or("")
@@ -78,6 +84,7 @@ impl Session {
             status,
             view: View::default(),
             typed: String::new(),
+            english: None,
             rebuilds: 0,
         }
     }
@@ -145,6 +152,10 @@ impl Session {
     }
 
     pub(crate) fn commit_with(&mut self, shown: usize, learn: bool) -> String {
+        if let Some(text) = self.english.take() {
+            self.view = View::default();
+            return text;
+        }
         if !self.in_session() {
             self.view = View::default();
             return String::new();
@@ -179,6 +190,7 @@ impl Session {
         }
         self.view = View::default();
         self.typed.clear();
+        self.english = None;
     }
 
     /// Record an engine problem for the settings app.

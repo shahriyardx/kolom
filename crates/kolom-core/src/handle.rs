@@ -43,6 +43,13 @@ fn used() -> Outcome {
 impl Session {
     /// Handle one key press. See `Outcome`.
     pub fn handle(&mut self, kind: KeyKind, m: Mods) -> Outcome {
+        if let Some(text) = self.english.take() {
+            return self.handle_english(text, kind, m);
+        }
+        if !self.in_session() && !m.ctrl && !m.alt && kind == KeyKind::Char('\\') {
+            self.show_english(String::new());
+            return used();
+        }
         if self.in_session() && !m.alt {
             if kind == KeyKind::Backspace {
                 // Shift is ignored: Avro typists often still hold it.
@@ -60,6 +67,13 @@ impl Session {
                     KeyKind::Enter => {
                         let commit = if self.settings().list.enter_commits { self.finish(m.private) } else { self.drop_word() };
                         return Outcome { commit, used: true };
+                    }
+                    KeyKind::Space if m.shift => return Outcome { commit: self.drop_word(), used: false },
+                    KeyKind::Char(c @ '1'..='9') if self.settings().list.number_keys && self.has_list() => {
+                        let i = c as usize - '1' as usize;
+                        if i < self.view.candidates.len() {
+                            return Outcome { commit: self.pick(i, m.private), used: true };
+                        }
                     }
                     KeyKind::Space => return Outcome { commit: self.finish(m.private), used: false },
                     _ if (forward || back) && self.has_list() => {
@@ -95,7 +109,55 @@ impl Session {
 
     /// True when Kolom shows something: an open word (later also other lists).
     pub fn busy(&self) -> bool {
-        self.in_session()
+        self.in_session() || self.english.is_some()
+    }
+
+    /// `\` English mode: the text after the `\`, typed as is.
+    fn handle_english(&mut self, mut text: String, kind: KeyKind, m: Mods) -> Outcome {
+        if m.ctrl || m.alt {
+            if kind == KeyKind::Backspace && m.ctrl && !m.alt {
+                self.show_english(String::new());
+                return used();
+            }
+            self.view = Default::default();
+            return Outcome { commit: text, used: false };
+        }
+        match kind {
+            KeyKind::Char('\\') if text.is_empty() => {
+                self.view = Default::default();
+                Outcome { commit: "\\".into(), used: true }
+            }
+            KeyKind::Char(c) => {
+                text.push(c);
+                self.show_english(text);
+                used()
+            }
+            KeyKind::Backspace => {
+                if text.pop().is_some() {
+                    self.show_english(text);
+                } else {
+                    self.view = Default::default();
+                }
+                used()
+            }
+            KeyKind::Escape => {
+                self.view = Default::default();
+                used()
+            }
+            KeyKind::Enter => {
+                self.view = Default::default();
+                Outcome { commit: text, used: true }
+            }
+            _ => {
+                self.view = Default::default();
+                Outcome { commit: text, used: false }
+            }
+        }
+    }
+
+    fn show_english(&mut self, text: String) {
+        self.view = crate::session::View::lonely_text(format!("\\{text}"));
+        self.english = Some(text);
     }
 
     fn drop_word(&mut self) -> String {
@@ -261,5 +323,77 @@ mod tests {
         typ(&mut s, "ami");
         assert_eq!(s.finish(true), "আমি");
         assert_eq!(s.finish(false), "");
+    }
+    #[test]
+    fn shift_space_types_the_english_letters() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        assert_eq!(s.handle(KeyKind::Space, SHIFT), out("ami", false));
+        assert!(!s.paths.learned_file().exists());
+    }
+
+    #[test]
+    fn backslash_starts_an_english_word() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "\\Hello");
+        assert!(s.busy());
+        assert!(s.view().lonely);
+        assert_eq!(s.view().preedit(), "\\Hello");
+        assert_eq!(s.handle(KeyKind::Space, NONE), out("Hello", false));
+        assert!(!s.busy());
+        typ(&mut s, "\\ok");
+        assert_eq!(s.handle(KeyKind::Enter, NONE), out("ok", true));
+    }
+
+    #[test]
+    fn two_backslashes_type_one() {
+        let (_d, mut s) = session_with("");
+        assert!(s.handle(KeyKind::Char('\\'), NONE).used);
+        assert_eq!(s.handle(KeyKind::Char('\\'), NONE), out("\\", true));
+        assert!(!s.busy());
+    }
+
+    #[test]
+    fn backslash_backspace_past_start_ends() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "\\a");
+        assert!(s.handle(KeyKind::Backspace, NONE).used);
+        assert_eq!(s.view().preedit(), "\\");
+        assert!(s.handle(KeyKind::Backspace, NONE).used);
+        assert!(!s.busy());
+        assert_eq!(s.handle(KeyKind::Space, NONE), out("", false));
+    }
+
+    #[test]
+    fn backslash_escape_drops_and_shortcut_types() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "\\ab");
+        assert_eq!(s.handle(KeyKind::Escape, NONE), out("", true));
+        typ(&mut s, "\\ab");
+        assert_eq!(s.handle(KeyKind::Char('v'), CTRL), out("ab", false));
+    }
+
+    #[test]
+    fn number_keys_pick_when_on() {
+        let (_d, mut s) = session_with("[list]\nnumber_keys = true\n");
+        typ(&mut s, "proshno");
+        assert_eq!(s.handle(KeyKind::Char('3'), NONE), out("পরশন", true));
+    }
+
+    #[test]
+    fn number_keys_off_type_digits() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        assert!(s.handle(KeyKind::Char('3'), NONE).used);
+        assert!(s.view().preedit().ends_with('৩'), "{:?}", s.view().preedit());
+    }
+
+    #[test]
+    fn number_beyond_list_types_digit() {
+        let (_d, mut s) = session_with("[list]\nnumber_keys = true\nsize = 3\n");
+        typ(&mut s, "proshno");
+        assert!(s.handle(KeyKind::Char('9'), NONE).used);
+        assert!(s.busy());
+        assert!(s.view().preedit().ends_with('৯'), "{:?}", s.view().preedit());
     }
 }

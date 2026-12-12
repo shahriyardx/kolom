@@ -130,6 +130,13 @@ int main(void) {
   ibus_input_context_focus_in(ic);
   settle();
 
+  type(ic, "ami", 0);
+  type(ic, " ", IBUS_SHIFT_MASK);
+  expect("shift space types english", "ami");
+
+  type(ic, "\\Hello ", 0);
+  expect("backslash english word", "Hello");
+
   /* learning: pick the third word with Right twice, then space */
   type(ic, "proshno", 0);
   ibus_input_context_process_key_event(ic, IBUS_KEY_Right, 0, 0);
