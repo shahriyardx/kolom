@@ -40,6 +40,18 @@ pub fn quarantine_if_broken(path: &Path) -> Option<PathBuf> {
     Some(to)
 }
 
+use std::collections::BTreeMap;
+
+/// A riti user file as a sorted map. Missing or broken files read as empty.
+pub fn read_map(path: &Path) -> BTreeMap<String, String> {
+    fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Save a riti user file atomically.
+pub fn write_map(path: &Path, map: &BTreeMap<String, String>) -> io::Result<()> {
+    write_atomic(path, &serde_json::to_vec_pretty(map)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -162,9 +162,83 @@ pub fn convert(paths: &Paths, input: &str) -> String {
     preview(paths, input).text
 }
 
-/// Filled in by Task 3.
-pub fn import_offer(_paths: &Paths, _openbangla: Option<&Path>) -> bool {
-    false
+use kolom_core::files::{read_map, write_map};
+use kolom_core::import::import_openbangla;
+
+/// The file behind a word list: "autocorrect" or "learned".
+pub fn word_file(paths: &Paths, kind: &str) -> Option<PathBuf> {
+    match kind {
+        "autocorrect" => Some(paths.autocorrect_file()),
+        "learned" => Some(paths.learned_file()),
+        _ => None,
+    }
+}
+
+/// `[[typed, value], ...]`, sorted by what is typed.
+pub fn words_json(paths: &Paths, kind: &str) -> String {
+    let map = word_file(paths, kind).map(|f| read_map(&f)).unwrap_or_default();
+    serde_json::to_string(&map.into_iter().collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into())
+}
+
+fn edit_words(paths: &Paths, kind: &str, f: impl FnOnce(&mut std::collections::BTreeMap<String, String>)) {
+    if let Some(file) = word_file(paths, kind) {
+        let mut map = read_map(&file);
+        f(&mut map);
+        let _ = write_map(&file, &map);
+    }
+}
+
+pub fn set_word(paths: &Paths, kind: &str, typed: &str, value: &str) {
+    edit_words(paths, kind, |m| {
+        m.insert(typed.to_owned(), value.to_owned());
+    });
+}
+
+pub fn remove_word(paths: &Paths, kind: &str, typed: &str) {
+    edit_words(paths, kind, |m| {
+        m.remove(typed);
+    });
+}
+
+pub fn clear_words(paths: &Paths, kind: &str) {
+    edit_words(paths, kind, |m| m.clear());
+}
+
+fn import_marker(paths: &Paths) -> PathBuf {
+    paths.state_dir.join("openbangla-import-done")
+}
+
+/// True when OpenBangla data exists and the user has not imported or skipped it.
+pub fn import_offer(paths: &Paths, openbangla: Option<&Path>) -> bool {
+    let Some(dir) = openbangla else { return false };
+    !import_marker(paths).exists()
+        && (dir.join("autocorrect.json").exists() || dir.join("phonetic-candidate-selection.json").exists())
+}
+
+/// Copy OpenBangla's words in and say what happened.
+pub fn import_now(paths: &Paths, openbangla: &Path) -> String {
+    match import_openbangla(openbangla, &paths.data_dir) {
+        Ok(r) => {
+            skip_import(paths);
+            let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+            let entries = if r.autocorrect == 1 {
+                "1 autocorrect entry".to_string()
+            } else {
+                format!("{} autocorrect entries", r.autocorrect)
+            };
+            let mut msg = format!("Copied {} and {entries} from OpenBangla.", plural(r.learned, "learned word"));
+            if r.skipped_emoji > 0 {
+                msg.push_str(&format!(" Left out {}.", plural(r.skipped_emoji, "emoji pick")));
+            }
+            msg
+        }
+        Err(e) => format!("Could not copy from OpenBangla: {e}"),
+    }
+}
+
+/// Do not offer the import again.
+pub fn skip_import(paths: &Paths) {
+    let _ = write_atomic(&import_marker(paths), b"");
 }
 
 #[cfg(test)]
@@ -317,5 +391,55 @@ mod tests {
         let (_d, p) = root();
         assert_eq!(convert(&p, "bangladesh"), "বাংলাদেশ");
         assert_eq!(convert(&p, "বাংলা"), "বাংলা");
+    }
+    #[test]
+    fn word_edits_round_trip() {
+        let (_d, p) = root();
+        set_word(&p, "autocorrect", "bd", "bangladesh");
+        set_word(&p, "autocorrect", "ai", "ami");
+        let v: Vec<(String, String)> = serde_json::from_str(&words_json(&p, "autocorrect")).unwrap();
+        assert_eq!(v, vec![("ai".into(), "ami".into()), ("bd".into(), "bangladesh".into())]);
+        remove_word(&p, "autocorrect", "ai");
+        assert_eq!(serde_json::from_str::<Vec<(String, String)>>(&words_json(&p, "autocorrect")).unwrap().len(), 1);
+        clear_words(&p, "autocorrect");
+        assert_eq!(words_json(&p, "autocorrect"), "[]");
+        assert_eq!(words_json(&p, "nope"), "[]");
+    }
+
+    #[test]
+    fn word_edits_on_missing_and_broken_files() {
+        let (_d, p) = root();
+        remove_word(&p, "learned", "x");
+        clear_words(&p, "learned");
+        assert_eq!(fs::read_to_string(p.learned_file()).unwrap().trim(), "{}");
+        fs::write(p.learned_file(), "{broken").unwrap();
+        assert_eq!(words_json(&p, "learned"), "[]");
+        set_word(&p, "learned", "ami", "আমি");
+        let text = fs::read_to_string(p.learned_file()).unwrap();
+        assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn autocorrect_entry_changes_typing() {
+        let (_d, p) = root();
+        set_word(&p, "autocorrect", "bd", "bangladesh");
+        assert_eq!(convert(&p, "bd"), "বাংলাদেশ");
+    }
+
+    #[test]
+    fn import_is_offered_once() {
+        let (_d, p) = root();
+        let ob = tempfile::tempdir().unwrap();
+        assert!(!import_offer(&p, Some(ob.path())), "nothing to import");
+        fs::write(ob.path().join("phonetic-candidate-selection.json"), r#"{"ami":"আমই","proshno":"⁉️"}"#).unwrap();
+        assert!(import_offer(&p, Some(ob.path())));
+        let msg = import_now(&p, ob.path());
+        assert!(msg.contains("1 learned word"), "{msg}");
+        assert!(msg.contains("1 emoji"), "{msg}");
+        assert!(!import_offer(&p, Some(ob.path())));
+
+        let (_d2, p2) = root();
+        skip_import(&p2);
+        assert!(!import_offer(&p2, Some(ob.path())));
     }
 }

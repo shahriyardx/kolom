@@ -1,8 +1,7 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::emoji::is_emoji;
-use crate::files::write_atomic;
+use crate::files::{read_map, write_map};
 use std::io;
 
 /// What an import copied.
@@ -41,7 +40,7 @@ pub fn import_openbangla(from: &Path, to: &Path) -> io::Result<ImportReport> {
                 added += 1;
             }
         }
-        write_atomic(&target, &serde_json::to_vec_pretty(&ours)?)?;
+        write_map(&target, &ours)?;
         if name == "autocorrect.json" {
             report.autocorrect = added;
         } else {
@@ -51,16 +50,11 @@ pub fn import_openbangla(from: &Path, to: &Path) -> io::Result<ImportReport> {
     Ok(report)
 }
 
-fn read_map(path: &Path) -> BTreeMap<String, String> {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
     use std::fs;
 
     const LEARNED: &str = "phonetic-candidate-selection.json";
