@@ -53,34 +53,13 @@ pub extern "C" fn kolom_session_free(s: *mut Session) {
 }
 
 #[no_mangle]
-pub extern "C" fn kolom_key(s: *mut Session, ch: u32, highlighted: usize) -> bool {
-    let Some(c) = char::from_u32(ch) else { return false };
-    guard(s, false, |s| s.key(c, highlighted))
-}
-
-#[no_mangle]
-pub extern "C" fn kolom_backspace(s: *mut Session, ctrl: bool) -> bool {
-    guard(s, false, |s| s.backspace(ctrl))
-}
-
-#[no_mangle]
-pub extern "C" fn kolom_commit(s: *mut Session, index: usize) -> *mut c_char {
-    to_c(guard(s, String::new(), |s| s.commit(index)))
-}
-
-#[no_mangle]
-pub extern "C" fn kolom_commit_private(s: *mut Session, index: usize) -> *mut c_char {
-    to_c(guard(s, String::new(), |s| s.commit_private(index)))
-}
-
-#[no_mangle]
 pub extern "C" fn kolom_reset(s: *mut Session) {
     guard(s, (), |s| s.reset())
 }
 
 #[no_mangle]
 pub extern "C" fn kolom_in_session(s: *const Session) -> bool {
-    read(s, false, |s| s.in_session())
+    read(s, false, |s| s.busy())
 }
 
 #[no_mangle]
@@ -117,20 +96,69 @@ pub extern "C" fn kolom_horizontal(s: *const Session) -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn kolom_enter_commits(s: *const Session) -> bool {
-    read(s, true, |s| s.settings().list.enter_commits)
-}
-
-#[no_mangle]
 pub extern "C" fn kolom_string_free(p: *mut c_char) {
     if !p.is_null() {
         drop(unsafe { CString::from_raw(p) });
     }
 }
 
+use crate::{KeyKind, Mods, Outcome};
+
+fn key_kind(key: u32, ch: u32) -> KeyKind {
+    match key {
+        0 => char::from_u32(ch).map(KeyKind::Char).unwrap_or(KeyKind::Other),
+        1 => KeyKind::Space,
+        2 => KeyKind::Enter,
+        3 => KeyKind::Escape,
+        4 => KeyKind::Backspace,
+        5 => KeyKind::Delete,
+        6 => KeyKind::Tab,
+        7 => KeyKind::Left,
+        8 => KeyKind::Right,
+        9 => KeyKind::Up,
+        10 => KeyKind::Down,
+        _ => KeyKind::Other,
+    }
+}
+
+fn mods(flags: u32) -> Mods {
+    Mods { shift: flags & 1 != 0, ctrl: flags & 2 != 0, alt: flags & 4 != 0, private: flags & 8 != 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn kolom_handle(s: *mut Session, key: u32, ch: u32, flags: u32, commit: *mut *mut c_char) -> bool {
+    let out = guard(s, Outcome::default(), |s| s.handle(key_kind(key, ch), mods(flags)));
+    if !commit.is_null() {
+        unsafe { *commit = to_c(out.commit) };
+    }
+    out.used
+}
+
+#[no_mangle]
+pub extern "C" fn kolom_pick(s: *mut Session, index: usize, flags: u32) -> *mut c_char {
+    to_c(guard(s, String::new(), |s| s.pick(index, mods(flags).private)))
+}
+
+#[no_mangle]
+pub extern "C" fn kolom_finish(s: *mut Session, flags: u32) -> *mut c_char {
+    to_c(guard(s, String::new(), |s| s.finish(mods(flags).private)))
+}
+
+#[no_mangle]
+pub extern "C" fn kolom_preedit(s: *const Session) -> *mut c_char {
+    to_c(read(s, String::new(), |s| s.view().preedit().to_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Press `key` (kind code, char) and return (commit text, used).
+    fn press(s: *mut Session, key: u32, ch: u32, flags: u32) -> (String, bool) {
+        let mut commit: *mut c_char = ptr::null_mut();
+        let used = kolom_handle(s, key, ch, flags, &mut commit);
+        (take(commit), used)
+    }
 
     fn take(p: *mut c_char) -> String {
         assert!(!p.is_null());
@@ -146,7 +174,7 @@ mod tests {
         let s = kolom_session_new_at(root.as_ptr());
         assert!(!s.is_null());
         for c in "ami".chars() {
-            assert!(kolom_key(s, c as u32, kolom_selected(s)));
+            assert_eq!(press(s, 0, c as u32, 0), (String::new(), true));
         }
         assert!(kolom_in_session(s));
         assert!(kolom_count(s) > 1);
@@ -155,20 +183,20 @@ mod tests {
         assert_eq!(take(kolom_candidate(s, kolom_selected(s))), "আমি");
         assert!(kolom_candidate(s, 999).is_null());
         assert!(kolom_horizontal(s));
-        assert!(kolom_enter_commits(s));
-        assert_eq!(take(kolom_commit(s, kolom_selected(s))), "আমি");
+        assert_eq!(take(kolom_preedit(s)), "আমি");
+        assert_eq!(press(s, 1, 0, 0), ("আমি".to_string(), false), "space types and passes");
         assert!(!kolom_in_session(s));
-        assert!(!kolom_key(s, ' ' as u32, 0));
-        assert!(!kolom_key(s, 0xD800, 0), "not a valid char");
+        assert_eq!(press(s, 0, 0xD800, 0), (String::new(), false), "not a valid char");
         kolom_session_free(s);
     }
 
     #[test]
     fn null_session_is_safe() {
         let s = ptr::null_mut();
-        assert!(!kolom_key(s, 'a' as u32, 0));
-        assert!(!kolom_backspace(s, false));
-        assert_eq!(take(kolom_commit(s, 0)), "");
+        assert_eq!(press(s, 0, 'a' as u32, 0), (String::new(), false));
+        assert_eq!(take(kolom_pick(s, 0, 0)), "");
+        assert_eq!(take(kolom_finish(s, 0)), "");
+        assert_eq!(take(kolom_preedit(s)), "");
         kolom_reset(s);
         assert!(!kolom_in_session(s));
         assert_eq!(kolom_count(s), 0);
@@ -193,11 +221,10 @@ mod tests {
         let root = CString::new(dir.path().to_str().unwrap()).unwrap();
         let s = kolom_session_new_at(root.as_ptr());
         for c in "proshno".chars() {
-            kolom_key(s, c as u32, kolom_selected(s));
+            press(s, 0, c as u32, 0);
         }
-        assert_eq!(take(kolom_commit_private(s, 2)), "পরশন");
+        assert_eq!(take(kolom_pick(s, 2, 8)), "পরশন");
         assert!(!dir.path().join("data/phonetic-candidate-selection.json").exists());
-        assert_eq!(take(kolom_commit_private(std::ptr::null_mut(), 0)), "");
         kolom_session_free(s);
     }
 }

@@ -3,6 +3,7 @@
 pub mod emoji;
 pub mod ffi;
 pub mod files;
+mod handle;
 pub mod import;
 pub mod keys;
 pub mod paths;
@@ -10,6 +11,7 @@ pub mod session;
 pub mod settings;
 pub mod status;
 
+pub use handle::{KeyKind, Mods, Outcome};
 pub use paths::Paths;
 pub use session::{Session, View};
 pub use settings::Settings;

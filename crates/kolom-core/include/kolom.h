@@ -18,19 +18,41 @@ KolomSession *kolom_session_new(void);
 KolomSession *kolom_session_new_at(const char *root);
 void kolom_session_free(KolomSession *session);
 
-/* Feed one typed character (Unicode). `highlighted` is the shown index the
- * user has highlighted. Returns false if Kolom does not take it: give the key
- * to the app. */
-bool kolom_key(KolomSession *session, uint32_t ch, size_t highlighted);
-/* Backspace inside the open word. Returns false if no word is open. */
-bool kolom_backspace(KolomSession *session, bool ctrl);
-/* Type candidate `index` (or the selected one if out of range), learn it, end
- * the word. Returns the text; free it with kolom_string_free. */
-char *kolom_commit(KolomSession *session, size_t index);
-/* Like kolom_commit, but learns nothing. Use in password and private fields. */
-char *kolom_commit_private(KolomSession *session, size_t index);
+/* Keys the bridges pass to kolom_handle. */
+typedef enum {
+  KOLOM_KEY_CHAR = 0, /* a typed character: pass it in `ch` */
+  KOLOM_KEY_SPACE,
+  KOLOM_KEY_ENTER,
+  KOLOM_KEY_ESCAPE,
+  KOLOM_KEY_BACKSPACE,
+  KOLOM_KEY_DELETE,
+  KOLOM_KEY_TAB, /* Shift+Tab and ISO_Left_Tab: KOLOM_KEY_TAB with KOLOM_SHIFT */
+  KOLOM_KEY_LEFT,
+  KOLOM_KEY_RIGHT,
+  KOLOM_KEY_UP,
+  KOLOM_KEY_DOWN,
+  KOLOM_KEY_OTHER
+} KolomKey;
+
+#define KOLOM_SHIFT 1u
+#define KOLOM_CTRL 2u
+#define KOLOM_ALT 4u     /* Alt or Super */
+#define KOLOM_PRIVATE 8u /* password or private field: learn nothing */
+
+/* Handle one key press. Sets *commit to text to type first ("" for none;
+ * free it with kolom_string_free). Returns true if Kolom used the key;
+ * false: give the key to the app after typing *commit. Then redraw. */
+bool kolom_handle(KolomSession *session, KolomKey key, uint32_t ch, uint32_t flags, char **commit);
+/* A click on shown candidate `index`. Returns the text to type. */
+char *kolom_pick(KolomSession *session, size_t index, uint32_t flags);
+/* End the open word (focus out, input method switch). Returns its text. */
+char *kolom_finish(KolomSession *session, uint32_t flags);
+/* The underlined text to show in the app ("" for none). */
+char *kolom_preedit(const KolomSession *session);
+
 /* Drop the open word. */
 void kolom_reset(KolomSession *session);
+/* True when Kolom shows something (a word or a list). */
 bool kolom_in_session(const KolomSession *session);
 
 size_t kolom_count(const KolomSession *session);
@@ -43,7 +65,6 @@ char *kolom_aux(const KolomSession *session);
 bool kolom_lonely(const KolomSession *session);
 
 bool kolom_horizontal(const KolomSession *session);
-bool kolom_enter_commits(const KolomSession *session);
 
 void kolom_string_free(char *s);
 

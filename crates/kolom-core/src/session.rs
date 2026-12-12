@@ -28,16 +28,23 @@ pub struct Session {
     settings: Settings,
     ctx: RitiContext,
     status: Status,
-    view: View,
+    pub(crate) view: View,
     // What the user typed in this word. riti has no auxiliary text when the
     // list is off, and Enter with enter_commits = false must type this.
-    typed: String,
+    pub(crate) typed: String,
     // Last seen file stamps, to spot outside changes (Task 6).
     config_stamp: Stamp,
     learned_stamp: Stamp,
     autocorrect_stamp: Stamp,
     // How many times the riti context was rebuilt. Tests read it.
     rebuilds: u64,
+}
+
+impl View {
+    /// The text shown in the app, underlined: the highlighted candidate.
+    pub fn preedit(&self) -> &str {
+        self.candidates.get(self.selected).map(String::as_str).unwrap_or("")
+    }
 }
 
 impl Session {
@@ -137,7 +144,7 @@ impl Session {
         self.commit_with(shown, false)
     }
 
-    fn commit_with(&mut self, shown: usize, learn: bool) -> String {
+    pub(crate) fn commit_with(&mut self, shown: usize, learn: bool) -> String {
         if !self.in_session() {
             self.view = View::default();
             return String::new();
@@ -289,7 +296,7 @@ impl Session {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::emoji::is_emoji;
 

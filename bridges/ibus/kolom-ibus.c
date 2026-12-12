@@ -25,80 +25,36 @@ static gchar *take(char *s) {
   return out;
 }
 
-static gboolean is_open(void) { return session && kolom_in_session(session); }
-
-static gboolean is_private(IBusEngine *engine) {
+static guint flags(IBusEngine *engine) {
   guint purpose = 0, hints = 0;
   ibus_engine_get_content_type(engine, &purpose, &hints);
   /* IBUS_INPUT_HINT_PRIVATE is an enum value (ibus >= 1.5.24), not a macro. */
-  return purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN ||
-         (hints & IBUS_INPUT_HINT_PRIVATE);
+  gboolean private = purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN ||
+                     (hints & IBUS_INPUT_HINT_PRIVATE);
+  return private ? KOLOM_PRIVATE : 0;
 }
 
-static guint highlighted(KolomEngine *k) {
-  if (ibus_lookup_table_get_number_of_candidates(k->table) > 0)
-    return ibus_lookup_table_get_cursor_pos(k->table);
-  return kolom_selected(session);
-}
+static gboolean busy(void) { return session && kolom_in_session(session); }
 
-static void clear(IBusEngine *engine) {
-  KolomEngine *k = (KolomEngine *)engine;
-  if (session) kolom_reset(session);
-  ibus_lookup_table_clear(k->table);
-  ibus_engine_hide_lookup_table(engine);
-  ibus_engine_hide_auxiliary_text(engine);
-  /* Send an empty preedit, not only "hide": Qt keeps a hidden preedit and
-   * types it on the next focus change. */
-  ibus_engine_update_preedit_text_with_mode(engine, ibus_text_new_from_string(""), 0, FALSE,
-                                            IBUS_ENGINE_PREEDIT_CLEAR);
-}
-
-/* End the word and return its text (learned, unless the field is private). */
-static gchar *end_word(IBusEngine *engine, guint index) {
-  return take(is_private(engine) ? kolom_commit_private(session, index)
-                                 : kolom_commit(session, index));
-}
-
-static void commit(IBusEngine *engine, guint index) {
-  gchar *text = end_word(engine, index);
-  clear(engine);
-  ibus_engine_commit_text(engine, ibus_text_new_from_string(text));
-  g_free(text);
-}
-
-static void commit_highlighted(IBusEngine *engine) {
-  if (is_open()) commit(engine, highlighted((KolomEngine *)engine));
-}
-
-static void show_preedit(IBusEngine *engine, guint index) {
-  gchar *word = take(kolom_candidate(session, index));
-  IBusText *text = ibus_text_new_from_string(word);
-  ibus_text_append_attribute(text, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, -1);
-  /* PREEDIT_COMMIT: ibus types the preedit itself on focus loss and engine switch. */
-  ibus_engine_update_preedit_text_with_mode(engine, text, g_utf8_strlen(word, -1), TRUE,
-                                            IBUS_ENGINE_PREEDIT_COMMIT);
-  g_free(word);
-}
-
+/* Draw what kolom-core shows now: the list and the underlined word. */
 static void show(IBusEngine *engine) {
   KolomEngine *k = (KolomEngine *)engine;
-  size_t count = kolom_count(session);
-  size_t selected = kolom_selected(session);
+  size_t count = session ? kolom_count(session) : 0;
   ibus_lookup_table_clear(k->table);
-  if (!kolom_lonely(session) && count > 0) {
+  if (count > 0 && !kolom_lonely(session)) {
+    ibus_lookup_table_set_page_size(k->table, count);
     for (size_t i = 0; i < count; i++) {
       gchar *word = take(kolom_candidate(session, i));
       ibus_lookup_table_append_candidate(k->table, ibus_text_new_from_string(word));
+      /* A space, not "": GNOME Shell shows 1-9 for an empty label. */
+      ibus_lookup_table_set_label(k->table, i, ibus_text_new_from_string(" "));
       g_free(word);
     }
-    /* No "1." labels: digits are typed as Bangla digits, not used to pick.
-     * A space, not "": GNOME Shell shows 1-9 for an empty label. */
-    for (guint i = 0; i < ibus_lookup_table_get_page_size(k->table); i++)
-      ibus_lookup_table_set_label(k->table, i, ibus_text_new_from_string(" "));
-    ibus_lookup_table_set_orientation(k->table, kolom_horizontal(session)
-                                                    ? IBUS_ORIENTATION_HORIZONTAL
-                                                    : IBUS_ORIENTATION_VERTICAL);
-    ibus_lookup_table_set_cursor_pos(k->table, selected);
+    ibus_lookup_table_set_orientation(k->table, kolom_horizontal(session) ? IBUS_ORIENTATION_HORIZONTAL
+                                                                          : IBUS_ORIENTATION_VERTICAL);
+    size_t selected = kolom_selected(session);
+    ibus_lookup_table_set_cursor_visible(k->table, selected < count);
+    if (selected < count) ibus_lookup_table_set_cursor_pos(k->table, selected);
     ibus_engine_update_lookup_table(engine, k->table, TRUE);
     gchar *aux = take(kolom_aux(session));
     ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(aux), aux[0] != '\0');
@@ -107,7 +63,26 @@ static void show(IBusEngine *engine) {
     ibus_engine_hide_lookup_table(engine);
     ibus_engine_hide_auxiliary_text(engine);
   }
-  show_preedit(engine, kolom_lonely(session) ? 0 : selected);
+  gchar *word = session ? take(kolom_preedit(session)) : g_strdup("");
+  IBusText *text = ibus_text_new_from_string(word);
+  ibus_text_append_attribute(text, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, -1);
+  /* PREEDIT_COMMIT: ibus types the preedit itself on focus loss and engine
+   * switch. An empty preedit is sent as CLEAR (not only hidden): Qt keeps a
+   * hidden preedit and would type it on the next focus change. */
+  ibus_engine_update_preedit_text_with_mode(engine, text, g_utf8_strlen(word, -1), word[0] != '\0',
+                                            word[0] != '\0' ? IBUS_ENGINE_PREEDIT_COMMIT
+                                                             : IBUS_ENGINE_PREEDIT_CLEAR);
+  g_free(word);
+}
+
+static void clear(IBusEngine *engine) {
+  if (session) kolom_reset(session);
+  show(engine);
+}
+
+static void type_text(IBusEngine *engine, gchar *text) {
+  if (text[0] != '\0') ibus_engine_commit_text(engine, ibus_text_new_from_string(text));
+  g_free(text);
 }
 
 static gboolean is_modifier(guint keyval) {
@@ -115,88 +90,69 @@ static gboolean is_modifier(guint keyval) {
          keyval == IBUS_KEY_ISO_Level3_Shift || keyval == IBUS_KEY_Mode_switch;
 }
 
-static void move(IBusEngine *engine, gboolean forward) {
-  KolomEngine *k = (KolomEngine *)engine;
-  forward ? ibus_lookup_table_cursor_down(k->table) : ibus_lookup_table_cursor_up(k->table);
-  ibus_engine_update_lookup_table(engine, k->table, TRUE);
-  show_preedit(engine, highlighted(k));
+static gboolean send(IBusEngine *engine, KolomKey kind, guint32 ch, guint f) {
+  char *commit = NULL;
+  gboolean used = kolom_handle(session, kind, ch, f, &commit);
+  type_text(engine, take(commit));
+  show(engine);
+  return used;
 }
 
 static gboolean process_key_event(IBusEngine *engine, guint keyval, guint keycode, guint state) {
   (void)keycode;
-  KolomEngine *k = (KolomEngine *)engine;
   if (!session || (state & IBUS_RELEASE_MASK)) return FALSE;
   if (owner != engine) {
-    if (owner && is_open()) clear(owner);
+    if (owner && busy()) clear(owner);
     owner = engine;
   }
   if (is_modifier(keyval)) return FALSE;
 
-  const gboolean ctrl = (state & IBUS_CONTROL_MASK) != 0;
-  const gboolean alt_or_super = (state & (IBUS_MOD1_MASK | IBUS_SUPER_MASK | IBUS_MOD4_MASK)) != 0;
+  guint f = flags(engine);
+  if (state & IBUS_SHIFT_MASK) f |= KOLOM_SHIFT;
+  if (state & IBUS_CONTROL_MASK) f |= KOLOM_CTRL;
+  if (state & (IBUS_MOD1_MASK | IBUS_SUPER_MASK | IBUS_MOD4_MASK)) f |= KOLOM_ALT;
 
-  if (is_open() && !alt_or_super) {
-    if (keyval == IBUS_KEY_BackSpace) {
-      kolom_backspace(session, ctrl);
-      is_open() ? show(engine) : clear(engine);
-      return TRUE;
-    }
-    if (!ctrl) {
-      if (keyval == IBUS_KEY_Escape) { clear(engine); return TRUE; }
-      if (keyval == IBUS_KEY_Return || keyval == IBUS_KEY_KP_Enter) {
-        if (kolom_enter_commits(session)) {
-          commit_highlighted(engine);
-        } else {
-          gchar *typed = take(kolom_aux(session));
-          clear(engine);
-          ibus_engine_commit_text(engine, ibus_text_new_from_string(typed));
-          g_free(typed);
-        }
-        return TRUE;
-      }
-      if (keyval == IBUS_KEY_space) { commit_highlighted(engine); return FALSE; }
-      const gboolean has_list = ibus_lookup_table_get_number_of_candidates(k->table) > 0;
-      const gboolean shift = (state & IBUS_SHIFT_MASK) != 0;
-      const gboolean forward = keyval == IBUS_KEY_Right || keyval == IBUS_KEY_Down ||
-                               (keyval == IBUS_KEY_Tab && !shift);
-      const gboolean back = keyval == IBUS_KEY_Left || keyval == IBUS_KEY_Up ||
-                            keyval == IBUS_KEY_ISO_Left_Tab || (keyval == IBUS_KEY_Tab && shift);
-      if ((forward || back) && has_list) { move(engine, forward); return TRUE; }
-    }
+  KolomKey kind = KOLOM_KEY_OTHER;
+  guint32 ch = 0;
+  switch (keyval) {
+  case IBUS_KEY_space: kind = KOLOM_KEY_SPACE; break;
+  case IBUS_KEY_Return:
+  case IBUS_KEY_KP_Enter: kind = KOLOM_KEY_ENTER; break;
+  case IBUS_KEY_Escape: kind = KOLOM_KEY_ESCAPE; break;
+  case IBUS_KEY_BackSpace: kind = KOLOM_KEY_BACKSPACE; break;
+  case IBUS_KEY_Delete:
+  case IBUS_KEY_KP_Delete: kind = KOLOM_KEY_DELETE; break;
+  case IBUS_KEY_ISO_Left_Tab: f |= KOLOM_SHIFT; kind = KOLOM_KEY_TAB; break;
+  case IBUS_KEY_Tab: kind = KOLOM_KEY_TAB; break;
+  case IBUS_KEY_Left: kind = KOLOM_KEY_LEFT; break;
+  case IBUS_KEY_Right: kind = KOLOM_KEY_RIGHT; break;
+  case IBUS_KEY_Up: kind = KOLOM_KEY_UP; break;
+  case IBUS_KEY_Down: kind = KOLOM_KEY_DOWN; break;
+  default:
+    ch = ibus_keyval_to_unicode(keyval);
+    if (ch) kind = KOLOM_KEY_CHAR;
   }
-
-  /* Ctrl, Alt and Super shortcuts belong to the app: finish the word first. */
-  if (ctrl || alt_or_super) { commit_highlighted(engine); return FALSE; }
-
-  gunichar ch = ibus_keyval_to_unicode(keyval);
-  if (ch && kolom_key(session, ch, is_open() ? highlighted(k) : 0)) {
-    show(engine);
-    return TRUE;
-  }
-  /* A key Kolom does not take: finish the word and let the app have the key. */
-  commit_highlighted(engine);
-  return FALSE;
+  return send(engine, kind, ch, f);
 }
 
 static void candidate_clicked(IBusEngine *engine, guint index, guint button, guint state) {
   (void)button; (void)state;
-  KolomEngine *k = (KolomEngine *)engine;
-  guint page = ibus_lookup_table_get_page_size(k->table);
-  guint start = (ibus_lookup_table_get_cursor_pos(k->table) / page) * page;
-  if (is_open()) commit(engine, start + index);
+  type_text(engine, take(kolom_pick(session, index, flags(engine))));
+  show(engine);
 }
 
-/* ibus already typed the preedit (PREEDIT_COMMIT): only learn the word. */
+/* ibus already typed the preedit (PREEDIT_COMMIT): only end and learn the word. */
 static void learn_and_clear(IBusEngine *engine) {
-  if (owner == engine && is_open()) g_free(end_word(engine, highlighted((KolomEngine *)engine)));
+  if (owner != engine) return;
+  if (busy()) g_free(take(kolom_finish(session, flags(engine))));
   clear(engine);
 }
 
 static void focus_out(IBusEngine *engine) { learn_and_clear(engine); }
 static void disable(IBusEngine *engine) { learn_and_clear(engine); }
 static void reset(IBusEngine *engine) { if (owner == engine) clear(engine); }
-static void cursor_up(IBusEngine *engine) { if (is_open()) move(engine, FALSE); }
-static void cursor_down(IBusEngine *engine) { if (is_open()) move(engine, TRUE); }
+static void cursor_up(IBusEngine *engine) { if (busy()) send(engine, KOLOM_KEY_UP, 0, flags(engine)); }
+static void cursor_down(IBusEngine *engine) { if (busy()) send(engine, KOLOM_KEY_DOWN, 0, flags(engine)); }
 
 static void kolom_engine_init(KolomEngine *k) {
   k->table = ibus_lookup_table_new(9, 0, TRUE, FALSE);
