@@ -55,3 +55,41 @@ install(FILES data/kolom.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor
 add_test(NAME install_layout
          COMMAND sh "${CMAKE_SOURCE_DIR}/tests/install-layout.sh" "${CMAKE_BINARY_DIR}"
                  "$<IF:$<BOOL:${ENABLE_FCITX5}>,ON,OFF>" "$<IF:$<BOOL:${ENABLE_IBUS}>,ON,OFF>")
+
+# Packages: one per install component, the bridges depend on kolom.
+set(CPACK_PACKAGE_NAME kolom)
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_CONTACT "Kolom <kolom@users.noreply.github.com>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Bangla phonetic keyboard")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+set(CPACK_COMPONENTS_GROUPING IGNORE)
+set(CPACK_DEB_COMPONENT_INSTALL ON)
+set(CPACK_RPM_COMPONENT_INSTALL ON)
+
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_SECTION utils)
+set(CPACK_DEBIAN_KOLOM_PACKAGE_NAME kolom)
+set(CPACK_DEBIAN_KOLOM_PACKAGE_DEPENDS
+    "qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript")
+set(CPACK_DEBIAN_KOLOM_PACKAGE_RECOMMENDS "fonts-noto-core")
+set(CPACK_DEBIAN_FCITX5_PACKAGE_NAME fcitx5-kolom)
+set(CPACK_DEBIAN_FCITX5_PACKAGE_DEPENDS "kolom (= ${PROJECT_VERSION}), fcitx5")
+set(CPACK_DEBIAN_IBUS_PACKAGE_NAME ibus-kolom)
+set(CPACK_DEBIAN_IBUS_PACKAGE_DEPENDS "kolom (= ${PROJECT_VERSION}), ibus")
+
+set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later AND MPL-2.0")
+set(CPACK_RPM_KOLOM_PACKAGE_NAME kolom)
+set(CPACK_RPM_KOLOM_PACKAGE_REQUIRES "qt6-qtdeclarative")
+set(CPACK_RPM_KOLOM_PACKAGE_SUGGESTS "google-noto-serif-bengali-fonts")
+set(CPACK_RPM_FCITX5_PACKAGE_NAME fcitx5-kolom)
+set(CPACK_RPM_FCITX5_PACKAGE_REQUIRES "kolom = ${PROJECT_VERSION}, fcitx5")
+set(CPACK_RPM_IBUS_PACKAGE_NAME ibus-kolom)
+set(CPACK_RPM_IBUS_PACKAGE_REQUIRES "kolom = ${PROJECT_VERSION}, ibus")
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+    /usr/share/applications /usr/share/icons /usr/share/icons/hicolor /usr/share/icons/hicolor/scalable
+    /usr/share/icons/hicolor/scalable/apps /usr/share/fcitx5 /usr/share/fcitx5/addon
+    /usr/share/fcitx5/inputmethod /usr/lib64/fcitx5 /usr/share/ibus /usr/share/ibus/component /usr/libexec)
+include(CPack)
