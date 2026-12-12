@@ -52,9 +52,10 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         checked: row.checked
         padding: 0
+        Accessible.name: row.title
+        Accessible.description: row.detail
         implicitWidth: 44
         implicitHeight: 24
-        Accessible.name: row.title
         onToggled: {
             row.toggled(checked)
             checked = Qt.binding(() => row.checked)

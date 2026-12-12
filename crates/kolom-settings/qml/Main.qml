@@ -73,6 +73,13 @@ ApplicationWindow {
     }
     }
 
+    // Test only (--focus-last): focus the page's last control, to check scrolling.
+    Timer {
+        running: Qt.application.arguments.includes("--focus-last")
+        interval: 200
+        onTriggered: win.contentItem.nextItemInFocusChain(false).forceActiveFocus()
+    }
+
     // Screenshot mode ($KOLOM_SHOT): save the window and quit.
     Timer {
         running: Backend.shot !== ""

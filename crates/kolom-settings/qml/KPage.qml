@@ -14,6 +14,20 @@ ScrollView {
     clip: true
     contentWidth: availableWidth
 
+    // Keyboard users: keep the focused control in view.
+    Connections {
+        target: p.Window.window
+        function onActiveFocusItemChanged() {
+            const item = p.Window.window ? p.Window.window.activeFocusItem : null
+            if (!item || !p.visible) return
+            const flick = p.contentItem
+            const pos = item.mapToItem(flick.contentItem, 0, 0)
+            if (pos.y < flick.contentY) flick.contentY = Math.max(0, pos.y - 24)
+            else if (pos.y + item.height > flick.contentY + flick.height)
+                flick.contentY = Math.min(flick.contentHeight - flick.height, pos.y + item.height - flick.height + 24)
+        }
+    }
+
     Item {
         implicitWidth: p.availableWidth
         implicitHeight: col.implicitHeight + 72
