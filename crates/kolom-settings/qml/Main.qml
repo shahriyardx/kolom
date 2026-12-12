@@ -23,7 +23,7 @@ ApplicationWindow {
         { id: "suggestions", title: "Suggestions", bn: "পরামর্শ" },
         { id: "autocorrect", title: "Autocorrect", bn: "স্বয়ংশুদ্ধি" },
         { id: "learned", title: "Learned words", bn: "শেখা শব্দ" },
-        { id: "try", title: "Try it", bn: "লিখে দেখুন" },
+        { id: "try", title: "Try and convert", bn: "লিখে দেখুন" },
         { id: "about", title: "About", bn: "পরিচিতি" }
     ]
     property int page: Math.max(0, pages.findIndex(p => p.id === Backend.page))

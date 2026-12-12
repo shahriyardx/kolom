@@ -220,16 +220,23 @@ pub fn preview(paths: &Paths, input: &str) -> Preview {
     }
     let mut s = Session::new(scratch);
     let mut text = String::new();
+    // Type like the keyboard, in a private field: `\` words work, nothing
+    // is learned and no next-word list opens.
+    let private = kolom_core::Mods { private: true, ..Default::default() };
     for c in input.chars() {
-        if s.key(c, s.view().selected) {
-            continue;
+        let kind = match c {
+            ' ' => kolom_core::KeyKind::Space,
+            '\n' => kolom_core::KeyKind::Enter,
+            c => kolom_core::KeyKind::Char(c),
+        };
+        let out = s.handle(kind, private);
+        text.push_str(&out.commit);
+        // Enter types an open word and is used: the line break still belongs in the text.
+        if !out.used || c == '\n' {
+            text.push(c);
         }
-        if s.in_session() {
-            text.push_str(&s.commit_private(s.view().selected));
-        }
-        text.push(c);
     }
-    if !s.in_session() {
+    if !s.busy() {
         return Preview { text, ..Preview::default() };
     }
     let view = s.view().clone();
@@ -694,5 +701,15 @@ mod tests {
         s.write(&p.stats_file()).unwrap();
         let v: Vec<(String, String, u32, u64)> = serde_json::from_str(&words_json(&p, "learned")).unwrap();
         assert_eq!(v, vec![("proshno".into(), "পরশন".into(), 1, 42)]);
+    }
+    #[test]
+    fn preview_types_like_the_keyboard() {
+        let (_d, p) = root();
+        // riti writes য় precomposed (U+09DF).
+        assert_eq!(preview(&p, "ami banglay gan gai").text, "আমি বাংলা\u{09df} গান গাই");
+        assert_eq!(preview(&p, "\\Hello ami").text, "Hello আমি");
+        assert_eq!(preview(&p, "line one\nline").text.lines().count(), 2);
+        assert!(!p.learned_file().exists());
+        assert!(!p.stats_file().exists());
     }
 }

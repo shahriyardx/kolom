@@ -36,7 +36,7 @@ KPage {
                 model: [
                     "Add Kolom to your input methods.",
                     "Switch to Kolom with your input method key — often Ctrl+Space (fcitx5) or Super+Space (GNOME).",
-                    "Type ami and press Space: you get আমি. Try it on the Try it page."
+                    "Type ami and press Space: you get আমি. Try it on the Try and convert page."
                 ]
                 RowLayout {
                     required property string modelData

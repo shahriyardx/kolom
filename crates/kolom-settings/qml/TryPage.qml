@@ -1,23 +1,38 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import app.kolom
 
 KPage {
     id: t
     property var res: ({ text: "", candidates: [], selected: 0 })
-    title: "Try it"
-    subtitle: "Type in English letters to see what Kolom writes, with your current settings. Nothing you type here is learned."
+    title: "Try and convert"
+    subtitle: "Type or paste English letters. Kolom writes them in Bangla with your settings. Nothing here is learned."
 
-    KField {
+    TextArea {
         id: input
         Layout.fillWidth: true
+        Layout.minimumHeight: 110
+        wrapMode: TextEdit.Wrap
+        color: Theme.ink
+        placeholderTextColor: Theme.muted
+        selectionColor: Theme.accent
+        selectedTextColor: Theme.accentText
+        font.family: Theme.sans
         font.pointSize: Theme.pt(17)
+        padding: 12
         placeholderText: "ami banglay gan gai"
-        Accessible.name: "Type here"
+        Accessible.name: "Type or paste here"
         focus: true
         // Private: an input method (Kolom too) must not learn from this box.
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
         onTextChanged: t.res = JSON.parse(Backend.preview(text))
+        background: Rectangle {
+            radius: 8
+            color: Theme.card
+            border.width: input.activeFocus ? 2 : 1
+            border.color: input.activeFocus ? Theme.accent : Theme.line
+        }
     }
     Card {
         Text {
@@ -30,6 +45,32 @@ KPage {
             Layout.fillWidth: true
             Layout.margins: 24
         }
+    }
+    RowLayout {
+        spacing: 12
+        KButton {
+            text: "Copy"
+            primary: true
+            enabled: t.res.text !== ""
+            onClicked: {
+                clip.text = t.res.text
+                clip.selectAll()
+                clip.copy()
+                copied.visible = true
+                hide.restart()
+            }
+        }
+        Text {
+            id: copied
+            visible: false
+            text: "Copied"
+            color: Theme.muted
+            font.family: Theme.sans
+            font.pointSize: Theme.pt(13)
+        }
+        Timer { id: hide; interval: 1500; onTriggered: copied.visible = false }
+        // The clipboard is reached through a hidden text edit.
+        TextEdit { id: clip; visible: false }
     }
     SectionLabel { text: "Suggestions for the last word"; visible: t.res.candidates.length > 0 }
     Flow {
