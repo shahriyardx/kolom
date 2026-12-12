@@ -22,6 +22,8 @@ check 'settings app runs' 'kolom-settings --version | grep -q 0.1.0'
 check 'settings app QML loads' 'cd /tmp && KOLOM_ROOT=/tmp/k KOLOM_SHOT=/tmp/shot.png QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 30 kolom-settings && test -s /tmp/shot.png'
 check 'fcitx5 add-on links' 'so=\$(find / -path /proc -prune -o -name kolom.so -path \"*fcitx5*\" -print | head -1); test -n \"\$so\" && ! ldd \"\$so\" | grep -q \"not found\"'
 check 'ibus finds the engine' 'HOME=/tmp/h dbus-run-session -- sh -c \"ibus-daemon --panel=disable --daemonize --cache=none; for i in \\\$(seq 100); do [ \\\"\\\$(ibus address)\\\" != \\\"(null)\\\" ] && break; sleep 0.1; done; ibus list-engine | grep -q kolom\"'
+check 'licence notices installed' 'test -s /usr/share/doc/kolom/LICENSE && grep -q \"Mozilla Public License\" /usr/share/doc/kolom/THIRD-PARTY-LICENSES.txt && grep -q \"^riti \" /usr/share/doc/kolom/THIRD-PARTY-LICENSES.txt'
+check 'settings app asks for its Qt version' 'case $kind in deb) dpkg -s kolom | grep -q \"qt6-declarative-private-abi (= \";; rpm) rpm -q --requires kolom | grep -q \"^qt6-qtdeclarative = \";; arch) true;; esac'
 check 'bridges need kolom' 'case $kind in deb) dpkg -s fcitx5-kolom ibus-kolom | grep -q \"Depends:.*kolom (= \";; rpm) rpm -q --requires fcitx5-kolom ibus-kolom | grep -q \"^kolom = \";; arch) pacman -Qi fcitx5-kolom ibus-kolom | grep -q \"Depends On.*kolom=\";; esac'
 [ \$fail = 0 ] && echo PASSED || echo FAILED
 exit \$fail

@@ -1,0 +1,17 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: kolom
+Source: https://github.com/shahriyardx/kolom
+
+Files: *
+Copyright: Kolom contributors
+License: GPL-3.0-or-later
+ On Debian systems, the full text is in /usr/share/common-licenses/GPL-3.
+
+Files: data/*
+Copyright: Robyn Speer (wordfreq); Wikipedia contributors
+License: CC-BY-SA-4.0
+ See https://creativecommons.org/licenses/by-sa/4.0/
+
+Comment: Kolom is built with riti (MPL-2.0, https://github.com/OpenBangla/riti)
+ and other Rust crates; their licences and notices are in
+ /usr/share/doc/kolom/THIRD-PARTY-LICENSES.txt.

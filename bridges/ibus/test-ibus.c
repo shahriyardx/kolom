@@ -4,11 +4,24 @@
 #include <string.h>
 
 static GString *committed;
+static GString *last_preedit; /* what a client like Qt keeps, even when hidden */
+static GString *first_label;  /* label of the first candidate in the last list */
 static int failures;
 
 static void on_commit(IBusInputContext *ic, IBusText *text, gpointer data) {
   (void)ic; (void)data;
   g_string_append(committed, ibus_text_get_text(text));
+}
+
+static void on_preedit(IBusInputContext *ic, IBusText *text, guint cursor, gboolean visible, gpointer data) {
+  (void)ic; (void)cursor; (void)visible; (void)data;
+  g_string_assign(last_preedit, ibus_text_get_text(text));
+}
+
+static void on_table(IBusInputContext *ic, IBusLookupTable *table, gboolean visible, gpointer data) {
+  (void)ic; (void)visible; (void)data;
+  IBusText *label = ibus_lookup_table_get_label(table, 0);
+  g_string_assign(first_label, label ? ibus_text_get_text(label) : "(none)");
 }
 
 static void settle(void) {
@@ -44,6 +57,8 @@ static void expect(const char *name, const char *want) {
 static IBusInputContext *context(IBusBus *bus, const char *name) {
   IBusInputContext *ic = ibus_bus_create_input_context(bus, name);
   g_signal_connect(ic, "commit-text", G_CALLBACK(on_commit), NULL);
+  g_signal_connect(ic, "update-preedit-text", G_CALLBACK(on_preedit), NULL);
+  g_signal_connect(ic, "update-lookup-table", G_CALLBACK(on_table), NULL);
   ibus_input_context_set_capabilities(ic, IBUS_CAP_PREEDIT_TEXT | IBUS_CAP_FOCUS | IBUS_CAP_LOOKUP_TABLE);
   ibus_input_context_focus_in(ic);
   settle();
@@ -55,6 +70,8 @@ int main(void) {
   IBusBus *bus = ibus_bus_new();
   if (!ibus_bus_is_connected(bus)) { puts("FAIL no ibus-daemon"); return 1; }
   committed = g_string_new("");
+  last_preedit = g_string_new("");
+  first_label = g_string_new("");
   /* Desktops select the engine globally; ibus then starts it. */
   if (!ibus_bus_set_global_engine(bus, "kolom")) { puts("FAIL could not select kolom"); return 1; }
   IBusInputContext *ic = context(bus, "test-a");
@@ -74,6 +91,24 @@ int main(void) {
 
   type(ic, "ami\x1b", 0);
   expect("escape drops the word", "");
+  /* Qt keeps the last preedit even when it is hidden, and types it on focus
+   * out: after Escape the client's preedit must be empty, not just hidden. */
+  if (last_preedit->len != 0) {
+    printf("FAIL dropped word leaves no preedit: \"%s\"\n", last_preedit->str);
+    failures++;
+  } else {
+    printf("ok   dropped word leaves no preedit\n");
+  }
+
+  /* No number labels: GNOME Shell shows 1-9 for an empty label. */
+  type(ic, "proshno", 0);
+  if (strcmp(first_label->str, " ") != 0) {
+    printf("FAIL no number labels: first label \"%s\"\n", first_label->str);
+    failures++;
+  } else {
+    printf("ok   no number labels\n");
+  }
+  type(ic, "\x1b", 0);
 
   type(ic, "ami\n", 0);
   expect("enter types the word", "আমি");
@@ -122,6 +157,24 @@ int main(void) {
   } else {
     printf("ok   password field learns nothing\n");
   }
+  g_string_truncate(committed, 0);
+
+  /* private hint (incognito fields): types, learns nothing */
+  ibus_input_context_set_content_type(ic2, IBUS_INPUT_PURPOSE_FREE_FORM, IBUS_INPUT_HINT_PRIVATE);
+  type(ic2, "kotha", 0);
+  ibus_input_context_process_key_event(ic2, IBUS_KEY_Right, 0, 0);
+  type(ic2, " ", 0);
+  gchar *priv = g_strdup(committed->str);
+  g_string_truncate(committed, 0);
+  ibus_input_context_set_content_type(ic2, IBUS_INPUT_PURPOSE_FREE_FORM, 0);
+  type(ic2, "kotha ", 0);
+  if (strcmp(priv, committed->str) == 0) {
+    printf("FAIL private hint learns nothing: \"%s\" was learned\n", priv);
+    failures++;
+  } else {
+    printf("ok   private hint learns nothing\n");
+  }
+  g_free(priv);
   g_string_truncate(committed, 0);
 
   printf("%s\n", failures ? "FAILED" : "PASSED");

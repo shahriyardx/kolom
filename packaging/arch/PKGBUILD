@@ -12,7 +12,8 @@ source=("kolom::git+file://${KOLOM_SRC:-$startdir/../..}")
 sha256sums=('SKIP')
 
 build() {
-  cmake -S kolom -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBEXECDIR=lib -DCMAKE_BUILD_TYPE=None
+  cmake -S kolom -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBEXECDIR=lib -DCMAKE_BUILD_TYPE=None \
+    -DENABLE_FCITX5=ON -DENABLE_IBUS=ON -DENABLE_SETTINGS=ON
   cmake --build build
 }
 

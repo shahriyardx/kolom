@@ -19,6 +19,10 @@ The phonetic engine is [riti](https://github.com/OpenBangla/riti)
 | Debian, Ubuntu | `kolom_*.deb`, plus `fcitx5-kolom_*.deb` or `ibus-kolom_*.deb` |
 | Fedora | `kolom-*.rpm`, plus `fcitx5-kolom-*.rpm` or `ibus-kolom-*.rpm` |
 
+The settings app is built against your exact Qt version. The .deb and .rpm
+packages say so, so your package manager keeps them in step. On Arch,
+rebuild `kolom` after a Qt update, as with other AUR packages that use Qt.
+
 Then add Kolom as an input method:
 
 - **fcitx5:** run `fcitx5 -rd`, open *Fcitx 5 Configuration*, add **Kolom**.

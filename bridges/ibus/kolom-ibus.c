@@ -30,11 +30,9 @@ static gboolean is_open(void) { return session && kolom_in_session(session); }
 static gboolean is_private(IBusEngine *engine) {
   guint purpose = 0, hints = 0;
   ibus_engine_get_content_type(engine, &purpose, &hints);
-  return purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN
-#ifdef IBUS_INPUT_HINT_PRIVATE
-         || (hints & IBUS_INPUT_HINT_PRIVATE)
-#endif
-      ;
+  /* IBUS_INPUT_HINT_PRIVATE is an enum value (ibus >= 1.5.24), not a macro. */
+  return purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN ||
+         (hints & IBUS_INPUT_HINT_PRIVATE);
 }
 
 static guint highlighted(KolomEngine *k) {
@@ -49,7 +47,10 @@ static void clear(IBusEngine *engine) {
   ibus_lookup_table_clear(k->table);
   ibus_engine_hide_lookup_table(engine);
   ibus_engine_hide_auxiliary_text(engine);
-  ibus_engine_hide_preedit_text(engine);
+  /* Send an empty preedit, not only "hide": Qt keeps a hidden preedit and
+   * types it on the next focus change. */
+  ibus_engine_update_preedit_text_with_mode(engine, ibus_text_new_from_string(""), 0, FALSE,
+                                            IBUS_ENGINE_PREEDIT_CLEAR);
 }
 
 /* End the word and return its text (learned, unless the field is private). */
@@ -90,9 +91,10 @@ static void show(IBusEngine *engine) {
       ibus_lookup_table_append_candidate(k->table, ibus_text_new_from_string(word));
       g_free(word);
     }
-    /* No "1." labels: digits are typed as Bangla digits, not used to pick. */
+    /* No "1." labels: digits are typed as Bangla digits, not used to pick.
+     * A space, not "": GNOME Shell shows 1-9 for an empty label. */
     for (guint i = 0; i < ibus_lookup_table_get_page_size(k->table); i++)
-      ibus_lookup_table_set_label(k->table, i, ibus_text_new_from_string(""));
+      ibus_lookup_table_set_label(k->table, i, ibus_text_new_from_string(" "));
     ibus_lookup_table_set_orientation(k->table, kolom_horizontal(session)
                                                     ? IBUS_ORIENTATION_HORIZONTAL
                                                     : IBUS_ORIENTATION_VERTICAL);

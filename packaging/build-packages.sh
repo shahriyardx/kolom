@@ -14,7 +14,7 @@ case "$kind" in
 esac
 "$here/containers/build.sh" "$distro" sh -c "
   set -e
-  cmake -B build-$distro -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release >/dev/null
+  cmake -B build-$distro -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release -DENABLE_FCITX5=ON -DENABLE_IBUS=ON -DENABLE_SETTINGS=ON >/dev/null
   cmake --build build-$distro
   ctest --test-dir build-$distro --output-on-failure
   cd build-$distro && cpack -G $gen && cp *.$kind /src/dist/"

@@ -35,7 +35,10 @@ if(ENABLE_SETTINGS)
   install(PROGRAMS "${KOLOM_SETTINGS_BIN}" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT kolom)
 endif()
 
-option(ENABLE_FCITX5 "Build the fcitx5 add-on" ON)
+# Each bridge is built when its development files are found; packagers pass
+# -DENABLE_FCITX5=ON / -DENABLE_IBUS=ON so a missing one fails the build.
+find_package(Fcitx5Core QUIET)
+option(ENABLE_FCITX5 "Build the fcitx5 add-on" ${Fcitx5Core_FOUND})
 if(ENABLE_FCITX5)
   add_subdirectory(bridges/fcitx5)
 endif()
@@ -49,12 +52,23 @@ if(ENABLE_IBUS)
   add_subdirectory(bridges/ibus)
 endif()
 
+# Licences: Kolom's, and every crate built into it (tools/third-party-licenses.py).
+install(FILES LICENSE README.md packaging/THIRD-PARTY-LICENSES.txt DESTINATION "${CMAKE_INSTALL_DOCDIR}" COMPONENT kolom)
+install(FILES packaging/debian-copyright RENAME copyright DESTINATION "${CMAKE_INSTALL_DOCDIR}" COMPONENT kolom)
+find_program(PYTHON3 python3)
+if(PYTHON3)
+  add_test(NAME third_party_licenses_current
+           COMMAND "${PYTHON3}" tools/third-party-licenses.py --check
+           WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+endif()
+
 install(FILES data/kolom-settings.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" COMPONENT kolom)
 install(FILES data/kolom.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps" COMPONENT kolom)
 
 add_test(NAME install_layout
          COMMAND sh "${CMAKE_SOURCE_DIR}/tests/install-layout.sh" "${CMAKE_BINARY_DIR}"
-                 "$<IF:$<BOOL:${ENABLE_FCITX5}>,ON,OFF>" "$<IF:$<BOOL:${ENABLE_IBUS}>,ON,OFF>")
+                 "$<IF:$<BOOL:${ENABLE_FCITX5}>,ON,OFF>" "$<IF:$<BOOL:${ENABLE_IBUS}>,ON,OFF>"
+                 "$<IF:$<BOOL:${ENABLE_SETTINGS}>,ON,OFF>")
 
 # Packages: one per install component, the bridges depend on kolom.
 set(CPACK_PACKAGE_NAME kolom)
@@ -82,7 +96,15 @@ set(CPACK_DEBIAN_IBUS_PACKAGE_DEPENDS "kolom (= ${PROJECT_VERSION}), ibus")
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later AND MPL-2.0")
 set(CPACK_RPM_KOLOM_PACKAGE_NAME kolom)
-set(CPACK_RPM_KOLOM_PACKAGE_REQUIRES "qt6-qtdeclarative")
+# The compiled QML uses Qt's private API: ask for the exact Qt it was built
+# with, as Fedora's own Qt packages do (Debian's tools add this by themselves).
+execute_process(COMMAND rpm -q --qf "%{VERSION}" qt6-qtdeclarative
+                OUTPUT_VARIABLE KOLOM_QT_DECL_VERSION RESULT_VARIABLE KOLOM_RPM_QUERY ERROR_QUIET)
+if(KOLOM_RPM_QUERY EQUAL 0)
+  set(CPACK_RPM_KOLOM_PACKAGE_REQUIRES "qt6-qtdeclarative = ${KOLOM_QT_DECL_VERSION}")
+else()
+  set(CPACK_RPM_KOLOM_PACKAGE_REQUIRES "qt6-qtdeclarative")
+endif()
 set(CPACK_RPM_KOLOM_PACKAGE_SUGGESTS "google-noto-serif-bengali-fonts")
 set(CPACK_RPM_FCITX5_PACKAGE_NAME fcitx5-kolom)
 set(CPACK_RPM_FCITX5_PACKAGE_REQUIRES "kolom = ${PROJECT_VERSION}, fcitx5")
