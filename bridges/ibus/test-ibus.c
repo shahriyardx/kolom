@@ -137,6 +137,23 @@ int main(void) {
   type(ic, "\\Hello ", 0);
   expect("backslash english word", "Hello");
 
+  type(ic, "ami ", 0);
+  expect("space still types the word", "আমি");
+  ibus_input_context_process_key_event(ic, IBUS_KEY_Tab, 0, 0);
+  type(ic, " ", 0);
+  if (g_utf8_strlen(committed->str, -1) < 1) { puts("FAIL next word typed"); failures++; } else { puts("ok   next word typed"); }
+  g_string_truncate(committed, 0);
+  ibus_input_context_process_key_event(ic, IBUS_KEY_Escape, 0, 0);
+  settle();
+
+  type(ic, "ami ", 0);
+  g_string_truncate(committed, 0);
+  ibus_input_context_focus_out(ic);
+  settle();
+  expect("focus out with next list types nothing", "");
+  ibus_input_context_focus_in(ic);
+  settle();
+
   /* learning: pick the third word with Right twice, then space */
   type(ic, "proshno", 0);
   ibus_input_context_process_key_event(ic, IBUS_KEY_Right, 0, 0);

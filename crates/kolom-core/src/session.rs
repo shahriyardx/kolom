@@ -21,6 +21,8 @@ pub struct View {
     pub lonely: bool,
     /// For each shown candidate, its index in riti's own list.
     pub(crate) riti_index: Vec<Option<usize>>,
+    /// True for the next-word list shown after Space (no preedit).
+    pub next: bool,
 }
 
 /// One typing session: one riti context plus everything Kolom adds around it.
@@ -54,10 +56,13 @@ const MIN_OWN_FREQUENCY: u8 = 100;
 impl View {
     /// A view with one word and no list.
     pub(crate) fn lonely_text(text: String) -> View {
-        View { candidates: vec![text], selected: 0, aux: String::new(), lonely: true, riti_index: vec![None] }
+        View { candidates: vec![text], selected: 0, aux: String::new(), lonely: true, riti_index: vec![None], next: false }
     }
     /// The text shown in the app, underlined: the highlighted candidate.
     pub fn preedit(&self) -> &str {
+        if self.next {
+            return "";
+        }
         self.candidates.get(self.selected).map(String::as_str).unwrap_or("")
     }
 }
@@ -208,6 +213,19 @@ impl Session {
         text
     }
 
+    /// After a word is typed with Space: words that often come next.
+    pub(crate) fn show_next(&mut self, word: &str) {
+        if !self.settings.suggestions.next_word || word.is_empty() {
+            return;
+        }
+        let words: Vec<String> = crate::words::next_words(word, 5).iter().map(|w| self.localize(w)).collect();
+        if words.is_empty() {
+            return;
+        }
+        let n = words.len();
+        self.view = View { candidates: words, selected: n, aux: String::new(), lonely: false, riti_index: vec![None; n], next: true };
+    }
+
     /// Count a typed word in the stats file (only when learning).
     pub(crate) fn count(&mut self, word: &str) {
         if word.is_empty() {
@@ -330,6 +348,7 @@ impl Session {
                 aux: self.typed.clone(),
                 lonely: true,
                 riti_index: vec![Some(0)],
+                next: false,
             };
             return;
         }
@@ -407,6 +426,7 @@ impl Session {
             aux,
             lonely: false,
             riti_index,
+            next: false,
         };
     }
 }

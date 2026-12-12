@@ -46,6 +46,11 @@ impl Session {
         if let Some(text) = self.english.take() {
             return self.handle_english(text, kind, m);
         }
+        if self.view.next {
+            if let Some(out) = self.handle_next(kind, m) {
+                return out;
+            }
+        }
         if !self.in_session() && !m.ctrl && !m.alt && kind == KeyKind::Char('\\') {
             self.show_english(String::new());
             return used();
@@ -82,6 +87,9 @@ impl Session {
                     KeyKind::Space => {
                         let commit = self.finish(m.private);
                         self.prev = Some(commit.clone()).filter(|w| !w.is_empty());
+                        if !m.private {
+                            self.show_next(&commit);
+                        }
                         return Outcome { commit, used: false };
                     }
                     _ if (forward || back) && self.has_list() => {
@@ -108,18 +116,82 @@ impl Session {
 
     /// Type the highlighted word, if a word is open, and end it.
     pub fn finish(&mut self, private: bool) -> String {
+        if self.view.next {
+            self.view = Default::default();
+            return String::new();
+        }
         let i = self.view.selected;
         self.commit_with(i, !private)
     }
 
     /// Type shown candidate `index` (a mouse click).
     pub fn pick(&mut self, index: usize, private: bool) -> String {
+        if self.view.next {
+            if index >= self.view.candidates.len() {
+                return String::new();
+            }
+            return self.type_next(index, true, Mods { private, ..Default::default() }).commit;
+        }
         self.commit_with(index, !private)
     }
 
     /// True when Kolom shows something: an open word (later also other lists).
     pub fn busy(&self) -> bool {
-        self.in_session() || self.english.is_some()
+        self.in_session() || self.english.is_some() || self.view.next
+    }
+
+    /// The next-word list. None: the list closed and the key goes on as normal.
+    fn handle_next(&mut self, kind: KeyKind, m: Mods) -> Option<Outcome> {
+        let n = self.view.candidates.len();
+        let entered = self.view.selected < n;
+        if !m.ctrl && !m.alt {
+            match kind {
+                KeyKind::Tab | KeyKind::Down if !entered => {
+                    self.view.selected = 0;
+                    return Some(used());
+                }
+                KeyKind::Tab | KeyKind::Down | KeyKind::Right if entered => {
+                    self.view.selected = (self.view.selected + 1) % n;
+                    return Some(used());
+                }
+                KeyKind::Left | KeyKind::Up if entered => {
+                    self.view.selected = (self.view.selected + n - 1) % n;
+                    return Some(used());
+                }
+                KeyKind::Space if entered => return Some(self.type_next(self.view.selected, false, m)),
+                KeyKind::Enter if entered => return Some(self.type_next(self.view.selected, true, m)),
+                KeyKind::Escape => {
+                    self.view = Default::default();
+                    return Some(used());
+                }
+                KeyKind::Char(c @ '1'..='9') if self.settings().list.number_keys => {
+                    let i = c as usize - '1' as usize;
+                    if i < n {
+                        return Some(self.type_next(i, true, m));
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.view = Default::default();
+        None
+    }
+    
+    /// Type a word from the next-word list. `add_space`: type the space too
+    /// (Enter and number keys); Space passes its own space to the app.
+    fn type_next(&mut self, i: usize, add_space: bool, m: Mods) -> Outcome {
+        let word = self.view.candidates[i].clone();
+        if self.settings().typing.learn && !m.private {
+            self.count(&word);
+        }
+        self.view = Default::default();
+        self.prev = Some(word.clone());
+        self.show_next(&word);
+        if add_space {
+            Outcome { commit: format!("{word} "), used: true }
+        } else {
+            Outcome { commit: word, used: false }
+        }
     }
 
     /// `\` English mode: the text after the `\`, typed as is.
@@ -212,7 +284,7 @@ pub(crate) mod tests {
         let (_d, mut s) = session_with("");
         typ(&mut s, "ami");
         assert_eq!(s.handle(KeyKind::Space, NONE), out("আমি", false));
-        assert!(!s.busy());
+        assert!(!s.in_session(), "the word is done; only the next-word list may show");
     }
 
     #[test]
@@ -516,5 +588,95 @@ pub(crate) mod tests {
         // makes it the word Space types.
         assert!(now < target, "{word} still at {now}: {:?}", s.view().candidates);
         assert_eq!(s.view().selected, now, "the picked word is highlighted");
+    }
+    #[test]
+    fn space_shows_next_words_without_a_highlight() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        assert_eq!(s.handle(KeyKind::Space, NONE), out("আমি", false));
+        assert!(s.busy());
+        assert!(s.view().next);
+        assert!(!s.view().candidates.is_empty());
+        assert_eq!(s.view().selected, s.view().candidates.len(), "no highlight");
+        assert_eq!(s.view().preedit(), "");
+    }
+
+    #[test]
+    fn tab_enters_the_next_list_and_space_types() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        let first = s.view().candidates[0].clone();
+        assert!(s.handle(KeyKind::Tab, NONE).used);
+        assert_eq!(s.view().selected, 0);
+        assert_eq!(s.handle(KeyKind::Space, NONE), out(&first, false));
+        assert!(s.view().next, "next words for the new word");
+    }
+
+    #[test]
+    fn enter_in_next_list_types_word_and_space() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        let first = s.view().candidates[0].clone();
+        s.handle(KeyKind::Down, NONE);
+        assert_eq!(s.handle(KeyKind::Enter, NONE), out(&format!("{first} "), true));
+    }
+
+    #[test]
+    fn a_letter_closes_the_next_list_and_starts_a_word() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert!(s.handle(KeyKind::Char('t'), NONE).used);
+        assert!(!s.view().next);
+        assert!(s.in_session());
+    }
+
+    #[test]
+    fn other_keys_close_the_next_list_and_pass() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert_eq!(s.handle(KeyKind::Space, NONE), out("", false));
+        assert!(!s.busy());
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert_eq!(s.handle(KeyKind::Escape, NONE), out("", true));
+        assert!(!s.busy());
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert_eq!(s.handle(KeyKind::Left, NONE), out("", false));
+        assert!(!s.busy());
+    }
+
+    #[test]
+    fn no_next_list_when_off_or_private() {
+        let (_d, mut s) = session_with("[suggestions]\nnext_word = false\n");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert!(!s.busy());
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, PRIVATE);
+        assert!(!s.busy());
+    }
+
+    #[test]
+    fn number_keys_pick_from_the_next_list() {
+        let (_d, mut s) = session_with("[list]\nnumber_keys = true\n");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        let second = s.view().candidates[1].clone();
+        assert_eq!(s.handle(KeyKind::Char('2'), NONE), out(&format!("{second} "), true));
+    }
+
+    #[test]
+    fn finish_on_next_list_types_nothing() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert_eq!(s.finish(false), "");
+        assert!(!s.busy());
     }
 }

@@ -190,6 +190,10 @@ mod tests {
         assert!(kolom_horizontal(s));
         assert_eq!(take(kolom_preedit(s)), "আমি");
         assert_eq!(press(s, 1, 0, 0), ("আমি".to_string(), false), "space types and passes");
+        assert!(kolom_in_session(s), "next-word list shown");
+        assert_eq!(kolom_selected(s), kolom_count(s), "with no highlight");
+        assert_eq!(take(kolom_preedit(s)), "");
+        assert_eq!(press(s, 1, 0, 0), (String::new(), false), "space closes it and passes");
         assert!(!kolom_in_session(s));
         assert_eq!(press(s, 0, 0xD800, 0), (String::new(), false), "not a valid char");
         kolom_session_free(s);
