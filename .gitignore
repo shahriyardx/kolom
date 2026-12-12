@@ -3,3 +3,4 @@
 /build-*
 /dist/
 packaging/containers/ca.crt
+/docs/superpowers/
