@@ -2,9 +2,12 @@ cmake_minimum_required(VERSION 3.20)
 project(kolom VERSION 0.1.0 LANGUAGES C CXX)
 
 # kolom-core is built by Cargo and used here as a static library.
-set(KOLOM_CORE_LIB "${CMAKE_SOURCE_DIR}/target/release/libkolom_core.a")
+# Cargo builds into this build folder, so builds for other systems (containers)
+# and $CARGO_TARGET_DIR never mix up their libraries.
+set(KOLOM_CARGO_DIR "${CMAKE_BINARY_DIR}/cargo")
+set(KOLOM_CORE_LIB "${KOLOM_CARGO_DIR}/release/libkolom_core.a")
 add_custom_target(kolom_core_build ALL
-  COMMAND cargo build --release -p kolom-core
+  COMMAND cargo build --release -p kolom-core --target-dir "${KOLOM_CARGO_DIR}"
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   BYPRODUCTS "${KOLOM_CORE_LIB}"
   USES_TERMINAL)
