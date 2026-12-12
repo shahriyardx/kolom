@@ -1,0 +1,345 @@
+use crate::emoji::is_emoji;
+use crate::files::{quarantine_if_broken, stamp, Stamp};
+use crate::keys::riti_key;
+use crate::settings::{self, Settings};
+use crate::{Paths, Status};
+use riti::context::RitiContext;
+use riti::suggestion::Suggestion;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+/// What the bridge shows: riti's suggestions after the emoji filter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct View {
+    /// Shown candidates. Each is also the preedit text for that candidate.
+    pub candidates: Vec<String>,
+    /// The highlighted candidate, as an index into `candidates`.
+    pub selected: usize,
+    /// The typed English text, shown above the list.
+    pub aux: String,
+    /// True when there is one suggestion and no list (show_list is off).
+    pub lonely: bool,
+    /// For each shown candidate, its index in riti's own list.
+    riti_index: Vec<usize>,
+}
+
+/// One typing session: one riti context plus everything Kolom adds around it.
+pub struct Session {
+    pub(crate) paths: Paths,
+    settings: Settings,
+    ctx: RitiContext,
+    status: Status,
+    view: View,
+    // Last seen file stamps, to spot outside changes (Task 6).
+    config_stamp: Stamp,
+    learned_stamp: Stamp,
+    autocorrect_stamp: Stamp,
+    // How many times the riti context was rebuilt. Tests read it.
+    rebuilds: u64,
+}
+
+impl Session {
+    pub fn new(paths: Paths) -> Session {
+        let _ = std::fs::create_dir_all(&paths.data_dir);
+        let mut status = Status::read(&paths.status_file());
+        let settings = match settings::load(&paths.config_file) {
+            Ok(s) => {
+                status.settings_error = None;
+                s
+            }
+            Err(e) => {
+                status.settings_error = Some(e);
+                Settings::default()
+            }
+        };
+        for file in [paths.learned_file(), paths.autocorrect_file()] {
+            if let Some(moved) = quarantine_if_broken(&file) {
+                status.moved_files.push(moved.display().to_string());
+            }
+        }
+        status.write(&paths.status_file());
+        let ctx = RitiContext::new_with_config(&settings.riti_config(&paths.data_dir));
+        Session {
+            config_stamp: stamp(&paths.config_file),
+            learned_stamp: stamp(&paths.learned_file()),
+            autocorrect_stamp: stamp(&paths.autocorrect_file()),
+            paths,
+            settings,
+            ctx,
+            status,
+            view: View::default(),
+            rebuilds: 0,
+        }
+    }
+
+    pub fn view(&self) -> &View {
+        &self.view
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn status(&self) -> &Status {
+        &self.status
+    }
+
+    pub fn in_session(&self) -> bool {
+        self.ctx.ongoing_input_session()
+    }
+
+    /// Feed one typed character. `highlighted` is the shown index the user
+    /// has highlighted now. Returns false when riti does not take the
+    /// character; the bridge then lets the app have the key.
+    pub fn key(&mut self, c: char, highlighted: usize) -> bool {
+        let Some(key) = riti_key(c) else { return false };
+        if !self.in_session() {
+            self.sync();
+        }
+        let riti_selected = self.view.riti_index.get(highlighted).copied().unwrap_or(0);
+        let s = self.ctx.get_suggestion_for_key(key, 0, riti_selected.min(255) as u8);
+        self.set_view(&s);
+        true
+    }
+
+    /// Backspace inside the open word. Returns false when no word is open.
+    pub fn backspace(&mut self, ctrl: bool) -> bool {
+        if !self.in_session() {
+            return false;
+        }
+        let s = self.ctx.backspace_event(ctrl);
+        if s.is_empty() || !self.in_session() {
+            self.view = View::default();
+        } else {
+            self.set_view(&s);
+        }
+        true
+    }
+
+    /// Type the shown candidate `shown` (or the selected one if `shown` is out
+    /// of range), learn the choice, and end the word. Returns the text.
+    pub fn commit(&mut self, shown: usize) -> String {
+        if !self.in_session() {
+            self.view = View::default();
+            return String::new();
+        }
+        let shown = if shown < self.view.candidates.len() { shown } else { self.view.selected };
+        let text = self.view.candidates.get(shown).cloned().unwrap_or_default();
+        let riti_index = self.view.riti_index.get(shown).copied().unwrap_or(0);
+        // riti saves learned words with unwrap(): a read-only data dir panics.
+        // The text must still be typed.
+        let ctx = &self.ctx;
+        if catch_unwind(AssertUnwindSafe(|| ctx.candidate_committed(riti_index))).is_err() {
+            self.ctx.finish_input_session();
+            self.note_engine_error("Could not save learned words.".into());
+        }
+        // riti may have just written the learned-words file: that is our own change.
+        self.learned_stamp = stamp(&self.paths.learned_file());
+        self.view = View::default();
+        text
+    }
+
+    /// Drop the open word without typing anything.
+    pub fn reset(&mut self) {
+        if self.in_session() {
+            self.ctx.finish_input_session();
+        }
+        self.view = View::default();
+    }
+
+    /// Record an engine problem for the settings app.
+    pub fn note_engine_error(&mut self, message: String) {
+        self.status.engine_error = Some(message);
+        self.status.write(&self.paths.status_file());
+    }
+
+    /// Pick up outside changes to files. Filled in by Task 6.
+    pub fn sync(&mut self) {}
+
+    fn set_view(&mut self, s: &Suggestion) {
+        if s.is_lonely() {
+            self.view = View {
+                candidates: vec![s.get_lonely_suggestion().to_owned()],
+                selected: 0,
+                aux: String::new(),
+                lonely: true,
+                riti_index: vec![0],
+            };
+            return;
+        }
+        let all = s.get_suggestions();
+        let keep_emoji = self.settings.suggestions.emoji;
+        let (mut candidates, mut riti_index): (Vec<String>, Vec<usize>) = all
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| keep_emoji || !is_emoji(w))
+            .map(|(i, w)| (w.clone(), i))
+            .unzip();
+        if candidates.is_empty() {
+            // Only emoji: show them rather than an empty list that types nothing.
+            candidates = all.to_vec();
+            riti_index = (0..all.len()).collect();
+        }
+        let previous = s.previously_selected_index();
+        let selected = riti_index.iter().position(|&i| i == previous).unwrap_or(0);
+        self.view = View {
+            candidates,
+            selected,
+            aux: s.get_auxiliary_text().to_owned(),
+            lonely: false,
+            riti_index,
+        };
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::emoji::is_emoji;
+
+    pub(crate) fn session_with(config: &str) -> (tempfile::TempDir, Session) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        std::fs::write(&paths.config_file, config).unwrap();
+        (dir, Session::new(paths))
+    }
+
+    pub(crate) fn type_word(s: &mut Session, word: &str) {
+        for c in word.chars() {
+            assert!(s.key(c, s.view().selected), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn proshno_has_no_emoji_by_default() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "proshno");
+        assert!(s.in_session());
+        assert_eq!(s.view().candidates[s.view().selected], "প\u{9cd}রশ\u{9cd}ন");
+        assert!(!s.view().candidates.iter().any(|c| is_emoji(c)), "{:?}", s.view().candidates);
+        assert_eq!(s.view().aux, "proshno");
+        assert!(!s.view().lonely);
+    }
+
+    #[test]
+    fn emoji_first_words_start_with_the_word() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "manush");
+        assert_eq!(s.view().candidates[s.view().selected], "ম\u{9be}ন\u{9c1}ষ");
+        s.reset();
+        type_word(&mut s, "1");
+        assert!(!s.view().candidates.iter().any(|c| is_emoji(c)), "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn emoji_shown_when_turned_on() {
+        let (_d, mut s) = session_with("[suggestions]\nemoji = true\n");
+        type_word(&mut s, "proshno");
+        assert!(s.view().candidates.iter().any(|c| is_emoji(c)));
+    }
+
+    #[test]
+    fn typing_with_brackets_shows_no_emoji() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "(hasi)");
+        assert!(!s.view().candidates.is_empty());
+        assert!(!s.view().candidates.iter().any(|c| is_emoji(c)), "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn commit_learns_the_right_word_behind_the_filter() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "proshno");
+        // Shown [প্রশ্ন, প্রশ্নও, পরশন, ...]; riti's own list has 3 emoji before পরশন.
+        assert_eq!(s.view().candidates[2], "পরশন");
+        assert_eq!(s.commit(2), "পরশন");
+        assert!(!s.in_session());
+        let learned = std::fs::read_to_string(s.paths.learned_file()).unwrap();
+        assert!(learned.contains("পরশন"), "{learned}");
+        type_word(&mut s, "proshno");
+        assert_eq!(s.view().candidates[s.view().selected], "পরশন");
+    }
+
+    #[test]
+    fn learned_emoji_pick_falls_back_to_the_first_word() {
+        let (d, _) = session_with("");
+        let paths = Paths::under(d.path());
+        std::fs::write(paths.learned_file(), r#"{"proshno":"⁉️"}"#).unwrap();
+        let mut s = Session::new(paths);
+        type_word(&mut s, "proshno");
+        assert_eq!(s.view().selected, 0);
+        assert_eq!(s.view().candidates[0], "প\u{9cd}রশ\u{9cd}ন");
+    }
+
+    #[test]
+    fn show_list_off_gives_one_lonely_word() {
+        let (_d, mut s) = session_with("[suggestions]\nshow_list = false\n");
+        type_word(&mut s, "ami");
+        assert!(s.view().lonely);
+        assert_eq!(s.view().candidates, vec!["আমি".to_string()]);
+        assert_eq!(s.commit(0), "আমি");
+    }
+
+    #[test]
+    fn backspace_edits_then_ends_the_word() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "am");
+        assert!(s.backspace(false));
+        assert!(s.in_session());
+        assert_eq!(s.view().aux, "a");
+        assert!(s.backspace(false));
+        assert!(!s.in_session());
+        assert!(s.view().candidates.is_empty());
+        assert!(!s.backspace(false), "no word open: the app should get Backspace");
+    }
+
+    #[test]
+    fn reset_drops_the_word() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "ami");
+        s.reset();
+        assert!(!s.in_session());
+        assert_eq!(s.view(), &View::default());
+    }
+
+    #[test]
+    fn space_and_unknown_chars_are_not_taken() {
+        let (_d, mut s) = session_with("");
+        assert!(!s.key(' ', 0));
+        assert!(!s.key('আ', 0));
+        assert!(!s.in_session());
+    }
+
+    #[test]
+    fn every_mapped_char_types_without_panic() {
+        let (_d, mut s) = session_with("");
+        for c in '!'..='~' {
+            assert!(s.key(c, 0), "{c:?}");
+            s.commit(s.view().selected);
+        }
+    }
+
+    #[test]
+    fn out_of_range_indexes_are_safe() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "am");
+        assert!(s.key('i', 999));
+        let selected = s.view().candidates[s.view().selected].clone();
+        assert_eq!(s.commit(999), selected);
+        assert_eq!(s.commit(0), "", "nothing open: commit gives empty text");
+    }
+
+    #[test]
+    fn commit_still_types_when_learning_cannot_save() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_d, mut s) = session_with("");
+        let data = s.paths.data_dir.clone();
+        std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o555)).unwrap();
+        if std::fs::write(data.join("probe"), "x").is_ok() {
+            return; // running as root: permissions are not enforced
+        }
+        type_word(&mut s, "proshno");
+        assert_eq!(s.commit(2), "পরশন");
+        assert!(!s.in_session());
+        assert!(s.status().engine_error.is_some());
+        std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
