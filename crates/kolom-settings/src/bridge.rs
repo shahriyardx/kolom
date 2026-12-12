@@ -38,6 +38,9 @@ pub mod qobject {
         #[cxx_name = "setPref"]
         fn set_pref(self: Pin<&mut Backend>, key: &QString, value: &QString) -> QString;
         #[qinvokable]
+        #[cxx_name = "updateResult"]
+        fn update_result(self: Pin<&mut Backend>, body: &QString);
+        #[qinvokable]
         #[cxx_name = "resetSettings"]
         fn reset_settings(self: Pin<&mut Backend>);
         #[qinvokable]
@@ -154,6 +157,12 @@ impl qobject::Backend {
         let result = app::set_pref(&self.rust().paths, &key.to_string(), &value.to_string());
         self.as_mut().refresh();
         QString::from(&result.err().unwrap_or_default())
+    }
+
+    /// The GitHub reply to the update check ("" when it failed).
+    fn update_result(mut self: Pin<&mut Self>, body: &QString) {
+        app::update_result(&self.rust().paths, &body.to_string(), kolom_core::files::now_secs());
+        self.as_mut().refresh();
     }
 
     fn reset_settings(mut self: Pin<&mut Self>) {

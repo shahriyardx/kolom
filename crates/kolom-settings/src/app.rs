@@ -162,6 +162,47 @@ pub fn set_pref(paths: &Paths, key: &str, value: &str) -> Result<(), String> {
     write_atomic(&app_file(paths), text.as_bytes()).map_err(|e| e.to_string())
 }
 
+pub const REPO: &str = "shahriyardx/kolom";
+
+fn version(s: &str) -> Option<Vec<u64>> {
+    s.trim().trim_start_matches('v').split('.').map(|p| p.parse().ok()).collect()
+}
+
+pub fn is_newer(current: &str, tag: &str) -> bool {
+    matches!((version(current), version(tag)), (Some(c), Some(t)) if t > c)
+}
+
+pub fn update_due(p: &AppPrefs, now: u64) -> bool {
+    p.check_updates && now.saturating_sub(p.last_check) >= 86_400
+}
+
+pub fn update_command(os_release: &str) -> String {
+    let ids: Vec<&str> = os_release
+        .lines()
+        .filter_map(|l| l.strip_prefix("ID=").or_else(|| l.strip_prefix("ID_LIKE=")))
+        .flat_map(|v| v.trim_matches('"').split(' '))
+        .collect();
+    if ids.contains(&"arch") {
+        "Update with: yay -Syu kolom".into()
+    } else {
+        format!("Download the new packages from https://github.com/{REPO}/releases")
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Release {
+    tag_name: String,
+}
+
+pub fn update_result(paths: &Paths, body: &str, now: u64) {
+    let _ = set_pref(paths, "last_check", &now.to_string());
+    if let Ok(r) = serde_json::from_str::<Release>(body) {
+        if version(&r.tag_name).is_some() {
+            let _ = set_pref(paths, "latest", r.tag_name.trim_start_matches('v'));
+        }
+    }
+}
+
 pub fn state_json(paths: &Paths, openbangla: Option<&Path>, ime: &str) -> String {
     let (settings, settings_error) = match settings::load(&paths.config_file) {
         Ok(s) => (s, String::new()),
@@ -174,6 +215,7 @@ pub fn state_json(paths: &Paths, openbangla: Option<&Path>, ime: &str) -> String
         Some(key) if !hidden.contains(&key) => status.engine_error.clone().unwrap_or_default(),
         _ => String::new(),
     };
+    let prefs = read_prefs(paths);
     serde_json::json!({
         "settings": settings,
         "settings_error": settings_error,
@@ -182,7 +224,18 @@ pub fn state_json(paths: &Paths, openbangla: Option<&Path>, ime: &str) -> String
         "ime": ime,
         "import_offer": import_offer(paths, openbangla),
         "version": env!("CARGO_PKG_VERSION"),
-        "app": read_prefs(paths),
+        "update": {
+            // Tests and screenshots (KOLOM_ROOT) never reach the network,
+            // unless KOLOM_UPDATE_FORCE asks for it.
+            "due": update_due(&prefs, kolom_core::files::now_secs())
+                && (std::env::var_os("KOLOM_ROOT").is_none() || std::env::var_os("KOLOM_UPDATE_FORCE").is_some()),
+            "url": std::env::var("KOLOM_UPDATE_URL").unwrap_or_else(|_| format!("https://api.github.com/repos/{REPO}/releases/latest")),
+            "latest": prefs.latest,
+            "newer": is_newer(env!("CARGO_PKG_VERSION"), &prefs.latest),
+            "command": update_command(&fs::read_to_string("/etc/os-release").unwrap_or_default()),
+            "page": format!("https://github.com/{REPO}/releases/latest"),
+        },
+        "app": prefs,
     })
     .to_string()
 }
@@ -711,5 +764,46 @@ mod tests {
         assert_eq!(preview(&p, "line one\nline").text.lines().count(), 2);
         assert!(!p.learned_file().exists());
         assert!(!p.stats_file().exists());
+    }
+    #[test]
+    fn version_compare() {
+        assert!(is_newer("0.1.0", "v0.2.0"));
+        assert!(is_newer("0.1.0", "0.1.1"));
+        assert!(!is_newer("0.1.0", "v0.1.0"));
+        assert!(!is_newer("0.2.0", "v0.1.9"));
+        assert!(!is_newer("0.1.0", "nonsense"));
+        assert!(is_newer("0.9.0", "0.10.0"));
+    }
+
+    #[test]
+    fn checks_once_a_day_and_only_when_on() {
+        let mut p = AppPrefs::default();
+        assert!(update_due(&p, 1_000_000));
+        p.last_check = 1_000_000;
+        assert!(!update_due(&p, 1_000_000 + 3600));
+        assert!(update_due(&p, 1_000_000 + 86_400));
+        p.check_updates = false;
+        assert!(!update_due(&p, 9_999_999));
+    }
+
+    #[test]
+    fn update_command_per_system() {
+        assert!(update_command("ID=arch\n").contains("yay -Syu kolom"));
+        assert!(update_command("ID=ubuntu\nID_LIKE=debian\n").contains("releases"));
+        assert!(update_command("ID=fedora\n").contains("releases"));
+        assert!(update_command("ID=cachyos\nID_LIKE=arch\n").contains("yay"));
+    }
+
+    #[test]
+    fn update_result_ignores_bad_replies() {
+        let (_d, p) = root();
+        update_result(&p, "not json", 500);
+        let prefs = read_prefs(&p);
+        assert_eq!(prefs.latest, "");
+        assert_eq!(prefs.last_check, 500, "tried; next try tomorrow");
+        update_result(&p, r#"{"tag_name": "v9.0.0", "html_url": "x"}"#, 600);
+        assert_eq!(read_prefs(&p).latest, "9.0.0");
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
+        assert_eq!(v["update"]["newer"], true);
     }
 }

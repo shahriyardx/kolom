@@ -77,6 +77,12 @@ KPage {
     }
 
     Banner {
+        visible: g.info.update.newer
+        text: "Kolom " + g.info.update.latest + " is out. " + g.info.update.command
+        action: "Release notes"
+        onActed: Qt.openUrlExternally(g.info.update.page)
+    }
+    Banner {
         visible: g.broken
         text: "Your settings file has a mistake, so Kolom keeps using your last working settings. " + g.info.settings_error
         action: "Reset settings"
@@ -165,8 +171,15 @@ KPage {
         }
     }
 
-    SectionLabel { text: "Appearance" }
+    SectionLabel { text: "Appearance and updates" }
     Card {
+        SwitchRow {
+            title: "Check for updates"
+            detail: "Once a day, ask GitHub if a new Kolom is out. Nothing else is sent."
+            checked: g.info.app.check_updates
+            onToggled: on => Backend.setPref("check_updates", on ? "true" : "false")
+        }
+        Divider {}
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: 12

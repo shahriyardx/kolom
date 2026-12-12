@@ -16,6 +16,19 @@ ApplicationWindow {
     // added Kolom elsewhere); not on the 2-second timer, which would run gsettings.
     onActiveChanged: if (active) Backend.refreshIme()
 
+    // Once a day (when on): ask GitHub for the newest release.
+    Component.onCompleted: {
+        const u = win.info.update
+        if (!u.due) return
+        const x = new XMLHttpRequest()
+        x.onreadystatechange = () => {
+            if (x.readyState === XMLHttpRequest.DONE) Backend.updateResult(x.status === 200 ? x.responseText : "")
+        }
+        x.open("GET", u.url)
+        x.setRequestHeader("Accept", "application/vnd.github+json")
+        x.send()
+    }
+
     readonly property var info: JSON.parse(Backend.state)
     readonly property var pages: [
         { id: "general", title: "General", bn: "সাধারণ" },
