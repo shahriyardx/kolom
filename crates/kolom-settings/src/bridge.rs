@@ -1,5 +1,5 @@
 //! The `Backend` QML singleton: a thin wrapper over `app`.
-use crate::app;
+use crate::{app, ime};
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
@@ -50,6 +50,12 @@ pub mod qobject {
         #[cxx_name = "skipImport"]
         fn skip_import(self: Pin<&mut Backend>);
         #[qinvokable]
+        #[cxx_name = "refreshIme"]
+        fn refresh_ime(self: Pin<&mut Backend>);
+        #[qinvokable]
+        #[cxx_name = "addKolom"]
+        fn add_kolom(self: Pin<&mut Backend>) -> QString;
+        #[qinvokable]
         #[cxx_name = "openImeSettings"]
         fn open_ime_settings(self: &Backend);
         #[qinvokable]
@@ -77,6 +83,21 @@ pub struct BackendRust {
     theme: QString,
     paths: Paths,
     openbangla: Option<PathBuf>,
+    /// Input-method state (ime::state); checked at start and when the window
+    /// becomes active, not every refresh (it runs gsettings).
+    ime: String,
+}
+
+/// The input-method state: "test" under KOLOM_ROOT, $KOLOM_IME to force one
+/// for screenshots.
+fn ime_now() -> String {
+    if let Ok(forced) = std::env::var("KOLOM_IME") {
+        return forced;
+    }
+    if std::env::var_os("KOLOM_ROOT").is_some() {
+        return "test".into();
+    }
+    ime::state().into()
 }
 
 fn env(name: &str) -> QString {
@@ -89,13 +110,15 @@ impl Default for BackendRust {
         let openbangla = std::env::var_os("KOLOM_OPENBANGLA_DIR")
             .map(PathBuf::from)
             .or_else(kolom_core::import::openbangla_dir);
+        let ime = ime_now();
         BackendRust {
-            state: QString::from(&app::state_json(&paths, openbangla.as_deref())),
+            state: QString::from(&app::state_json(&paths, openbangla.as_deref(), &ime)),
             page: env("KOLOM_PAGE"),
             shot: env("KOLOM_SHOT"),
             theme: env("KOLOM_THEME"),
             paths,
             openbangla,
+            ime,
         }
     }
 }
@@ -103,7 +126,7 @@ impl Default for BackendRust {
 impl qobject::Backend {
     fn refresh(mut self: Pin<&mut Self>) {
         let rust = self.rust();
-        let state = QString::from(&app::state_json(&rust.paths, rust.openbangla.as_deref()));
+        let state = QString::from(&app::state_json(&rust.paths, rust.openbangla.as_deref(), &rust.ime));
         if &state != self.state() {
             self.as_mut().set_state(state);
         }
@@ -154,11 +177,31 @@ impl qobject::Backend {
         self.as_mut().refresh();
     }
 
+    fn refresh_ime(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().ime = ime_now();
+        self.refresh();
+    }
+
+    /// Returns a message for people: what was done, or what went wrong.
+    fn add_kolom(mut self: Pin<&mut Self>) -> QString {
+        let message = match ime::add_kolom() {
+            Ok(m) => m,
+            Err(e) => e,
+        };
+        self.as_mut().refresh_ime();
+        QString::from(&message)
+    }
+
     fn open_ime_settings(&self) {
         let fcitx5 = dirs::config_dir().is_some_and(|d| d.join("fcitx5/profile").exists());
         let (cmd, args): (&str, &[&str]) =
             if fcitx5 { ("fcitx5-configtool", &[]) } else { ("gnome-control-center", &["keyboard"]) };
-        let _ = std::process::Command::new(cmd).args(args).spawn();
+        // Wait in a thread so the closed tool leaves no zombie process.
+        if let Ok(mut child) = std::process::Command::new(cmd).args(args).spawn() {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
 
     fn words(&self, kind: &QString) -> QString {

@@ -12,6 +12,9 @@ ApplicationWindow {
     visible: true
     title: "Kolom"
     color: Theme.bg
+    // Check the input methods again when the user comes back (they may have
+    // added Kolom elsewhere); not on the 2-second timer, which would run gsettings.
+    onActiveChanged: if (active) Backend.refreshIme()
 
     readonly property var info: JSON.parse(Backend.state)
     readonly property var pages: [

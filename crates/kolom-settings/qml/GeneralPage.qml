@@ -6,6 +6,9 @@ KPage {
     id: g
     property var info
     property string importResult: ""
+    // What "Add Kolom" said: done, or what went wrong.
+    property string imeMessage: ""
+    readonly property bool imeMissing: g.info.ime === "fcitx5-missing" || g.info.ime === "ibus-missing"
     readonly property var s: info.settings
     readonly property bool broken: info.settings_error !== ""
     title: "General"
@@ -14,6 +17,63 @@ KPage {
     function set(key, on) {
         const err = Backend.set(key, on)
         if (err !== "") console.warn(err)
+    }
+
+    Card {
+        visible: !g.info.app.welcomed && g.info.ime !== "test"
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.margins: 18
+            spacing: 12
+            Text {
+                text: "Welcome to Kolom"
+                color: Theme.ink
+                font.family: Theme.sans
+                font.pointSize: Theme.pt(17)
+                font.weight: Font.DemiBold
+            }
+            Repeater {
+                model: [
+                    "Add Kolom to your input methods.",
+                    "Switch to Kolom with your input method key — often Ctrl+Space (fcitx5) or Super+Space (GNOME).",
+                    "Type ami and press Space: you get আমি. Try it on the Try it page."
+                ]
+                RowLayout {
+                    required property string modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Text {
+                        text: (parent.index + 1) + "."
+                        color: Theme.accent
+                        font.family: Theme.sans
+                        font.pointSize: Theme.pt(14)
+                        font.weight: Font.DemiBold
+                        Layout.alignment: Qt.AlignTop
+                    }
+                    Text {
+                        text: parent.modelData
+                        color: Theme.ink
+                        font.family: Theme.sans
+                        font.pointSize: Theme.pt(14)
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    KButton {
+                        visible: parent.index === 0
+                        text: g.imeMissing ? "Add Kolom" : "Done"
+                        primary: g.imeMissing
+                        enabled: g.imeMissing
+                        onClicked: g.imeMessage = Backend.addKolom()
+                    }
+                }
+            }
+            KButton {
+                text: "Got it"
+                Layout.alignment: Qt.AlignRight
+                onClicked: Backend.setPref("welcomed", "true")
+            }
+        }
     }
 
     Banner {
@@ -39,12 +99,25 @@ KPage {
         text: "Kolom is not one of your fcitx5 input methods yet. In Fcitx 5 Configuration, move Kolom from Available to Current."
         action: "Open Fcitx 5 Configuration"
         onActed: Backend.openImeSettings()
+        mainAction: "Add Kolom"
+        onMainActed: g.imeMessage = Backend.addKolom()
     }
     Banner {
         visible: g.info.ime === "ibus-missing"
         text: "Kolom is not one of your input sources yet. Add “Bangla (Kolom)” in your keyboard settings."
         action: "Open keyboard settings"
         onActed: Backend.openImeSettings()
+        mainAction: "Add Kolom"
+        onMainActed: g.imeMessage = Backend.addKolom()
+    }
+    Text {
+        visible: g.imeMessage !== ""
+        text: g.imeMessage
+        color: Theme.muted
+        font.family: Theme.sans
+        font.pointSize: Theme.pt(13)
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
     }
     Banner {
         visible: g.info.ime === "none"

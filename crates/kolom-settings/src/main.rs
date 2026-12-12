@@ -1,5 +1,6 @@
 mod app;
 mod bridge;
+mod ime;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 

@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use std::fs;
 use std::io::ErrorKind;
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Every switch the app shows, as (section, key) in config.toml.
@@ -163,7 +162,7 @@ pub fn set_pref(paths: &Paths, key: &str, value: &str) -> Result<(), String> {
     write_atomic(&app_file(paths), text.as_bytes()).map_err(|e| e.to_string())
 }
 
-pub fn state_json(paths: &Paths, openbangla: Option<&Path>) -> String {
+pub fn state_json(paths: &Paths, openbangla: Option<&Path>, ime: &str) -> String {
     let (settings, settings_error) = match settings::load(&paths.config_file) {
         Ok(s) => (s, String::new()),
         Err(e) => (Settings::default(), e),
@@ -180,36 +179,12 @@ pub fn state_json(paths: &Paths, openbangla: Option<&Path>) -> String {
         "settings_error": settings_error,
         "moved": moved,
         "engine_error": engine_error,
-        "ime": if std::env::var_os("KOLOM_ROOT").is_some() { "test" } else { ime_state() },
+        "ime": ime,
         "import_offer": import_offer(paths, openbangla),
         "version": env!("CARGO_PKG_VERSION"),
         "app": read_prefs(paths),
     })
     .to_string()
-}
-
-/// Is Kolom in the fcitx5 profile (~/.config/fcitx5/profile)?
-pub fn fcitx5_has_kolom(profile: &str) -> bool {
-    profile.lines().any(|l| l.trim() == "Name=kolom")
-}
-
-/// Is Kolom in `gsettings get org.freedesktop.ibus.general preload-engines`?
-pub fn ibus_has_kolom(gsettings_out: &str) -> bool {
-    gsettings_out.contains("'kolom'")
-}
-
-/// "fcitx5-ready", "fcitx5-missing", "ibus-ready", "ibus-missing" or "none".
-pub fn ime_state() -> &'static str {
-    let profile = dirs::config_dir().map(|d| d.join("fcitx5/profile"));
-    if let Some(text) = profile.and_then(|p| fs::read_to_string(p).ok()) {
-        return if fcitx5_has_kolom(&text) { "fcitx5-ready" } else { "fcitx5-missing" };
-    }
-    match Command::new("gsettings").args(["get", "org.freedesktop.ibus.general", "preload-engines"]).output() {
-        Ok(o) if o.status.success() => {
-            if ibus_has_kolom(&String::from_utf8_lossy(&o.stdout)) { "ibus-ready" } else { "ibus-missing" }
-        }
-        _ => "none",
-    }
 }
 
 use kolom_core::Session;
@@ -414,13 +389,13 @@ mod tests {
     fn state_shows_settings_and_errors() {
         let (_d, p) = root();
         fs::write(&p.config_file, "[suggestions]\nemoji = true\n").unwrap();
-        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert_eq!(v["settings"]["suggestions"]["emoji"], true);
         assert_eq!(v["settings_error"], "");
         assert_eq!(v["import_offer"], false);
 
         fs::write(&p.config_file, "[suggestions]\nemoji = \n").unwrap();
-        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert!(v["settings_error"].as_str().unwrap().contains("line 2"));
     }
 
@@ -434,22 +409,15 @@ mod tests {
             engine_error_at: Some(1),
         }
         .write(&p.status_file());
-        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert_eq!(v["moved"].as_array().unwrap().len(), 1);
         assert_eq!(v["engine_error"], "Could not save learned words.");
         dismiss_problems(&p);
-        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert_eq!(v["moved"].as_array().unwrap().len(), 0);
         assert_eq!(v["engine_error"], "");
     }
 
-    #[test]
-    fn ime_detection() {
-        assert!(fcitx5_has_kolom("[Groups/0/Items/1]\n# Name\nName=kolom\n# Layout\n"));
-        assert!(!fcitx5_has_kolom("[Groups/0/Items/1]\nName=openbangla\n"));
-        assert!(ibus_has_kolom("['xkb:us::eng', 'kolom']\n"));
-        assert!(!ibus_has_kolom("@as []\n"));
-    }
     #[test]
     fn preview_converts_words_and_lists_the_last_one() {
         let (_d, p) = root();
@@ -569,10 +537,10 @@ mod tests {
         };
         raise(100);
         dismiss_problems(&p);
-        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert_eq!(v["engine_error"], "");
         raise(200);
-        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert_eq!(v["engine_error"], "Could not save learned words.");
     }
 
@@ -663,14 +631,14 @@ mod tests {
         std::fs::create_dir_all(app_file(&p).parent().unwrap()).unwrap();
         std::fs::write(app_file(&p), "theme = = =").unwrap();
         assert_eq!(read_prefs(&p).theme, "system");
-        let _ = state_json(&p, None);
+        let _ = state_json(&p, None, "test");
         assert_eq!(std::fs::read_to_string(app_file(&p)).unwrap(), "theme = = =");
     }
 
     #[test]
     fn state_has_app_prefs() {
         let (_d, p) = root();
-        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert_eq!(v["app"]["theme"], "system");
     }
 }
