@@ -1,0 +1,18 @@
+[package]
+name = "kolom-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+dirs = "7.0.0"
+riti = { git = "https://github.com/OpenBangla/riti", rev = "ee301496a381696d56622cf9c7e0cb469a4e2610" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"
