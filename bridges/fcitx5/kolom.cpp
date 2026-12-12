@@ -17,6 +17,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -49,11 +50,22 @@ public:
 
   void keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &event) override;
 
-  // Focus moved away or the user switched input method: type the open word
-  // instead of losing it.
   void deactivate(const fcitx::InputMethodEntry &,
                   fcitx::InputContextEvent &event) override {
-    commitHighlighted(event.inputContext());
+    auto *ic = event.inputContext();
+    if (!open()) {
+      return clear(ic);
+    }
+    // The user switched input method: type the open word ourselves.
+    // On focus out with a client preedit, fcitx5 has already typed the
+    // preedit (fcitx/event.h, InputContextFocusOut): typing it again would
+    // double the word, so only learn it.
+    if (event.type() != fcitx::EventType::InputContextSwitchInputMethod &&
+        ic->capabilityFlags().test(fcitx::CapabilityFlag::Preedit)) {
+      commitText(ic, highlighted(ic));
+      return clear(ic);
+    }
+    commitHighlighted(ic);
   }
 
   void reset(const fcitx::InputMethodEntry &,
@@ -61,8 +73,17 @@ public:
     clear(event.inputContext());
   }
 
+  // End the word and return its text. Password and private fields learn
+  // nothing, so nothing typed there is saved to disk.
+  std::string commitText(fcitx::InputContext *ic, size_t index) {
+    const bool isPrivate = ic->capabilityFlags().testAny(
+        fcitx::CapabilityFlag::PasswordOrSensitive);
+    return take(isPrivate ? kolom_commit_private(session_, index)
+                          : kolom_commit(session_, index));
+  }
+
   void commitCandidate(fcitx::InputContext *ic, size_t index) {
-    ic->commitString(take(kolom_commit(session_, index)));
+    ic->commitString(commitText(ic, index));
     clear(ic);
   }
 
@@ -115,6 +136,8 @@ private:
       }
       auto list = std::make_unique<fcitx::CommonCandidateList>();
       list->setPageSize(instance_->globalConfig().defaultPageSize());
+      // No "1." labels: digits are typed as Bangla digits, not used to pick.
+      list->setLabels(std::vector<std::string>(list->pageSize(), ""));
       list->setLayoutHint(kolom_horizontal(session_)
                               ? fcitx::CandidateLayoutHint::Horizontal
                               : fcitx::CandidateLayoutHint::Vertical);
@@ -162,42 +185,52 @@ void KolomEngine::keyEvent(const fcitx::InputMethodEntry &,
     return;
   }
 
-  if (open()) {
-    if (key.check(FcitxKey_BackSpace) ||
-        key.check(FcitxKey_BackSpace, fcitx::KeyState::Ctrl)) {
-      kolom_backspace(session_, key.states().test(fcitx::KeyState::Ctrl));
+  // Compare the key itself, not its exact modifiers: Avro typists often
+  // still hold Shift (for T, D, N, O) when they press Backspace or Enter.
+  const auto sym = key.sym();
+  const bool ctrl = key.states().test(fcitx::KeyState::Ctrl);
+  const bool altOrSuper = key.states().testAny(
+      fcitx::KeyStates{fcitx::KeyState::Alt, fcitx::KeyState::Super});
+
+  if (open() && !altOrSuper) {
+    if (sym == FcitxKey_BackSpace) {
+      kolom_backspace(session_, ctrl);
       open() ? show(ic) : clear(ic);
       return event.filterAndAccept();
     }
-    if (key.check(FcitxKey_Escape)) {
-      clear(ic);
-      return event.filterAndAccept();
-    }
-    if (key.check(FcitxKey_Return) || key.check(FcitxKey_KP_Enter)) {
-      if (kolom_enter_commits(session_)) {
-        commitHighlighted(ic);
-      } else {
-        auto typed = take(kolom_aux(session_));
+    if (!ctrl) {
+      if (sym == FcitxKey_Escape) {
         clear(ic);
-        ic->commitString(typed);
+        return event.filterAndAccept();
       }
-      return event.filterAndAccept();
-    }
-    if (key.check(FcitxKey_space)) {
-      commitHighlighted(ic);
-      return; // the space itself goes to the app
-    }
-    auto list = ic->inputPanel().candidateList();
-    const bool forward = key.check(FcitxKey_Right) || key.check(FcitxKey_Down) ||
-                         key.check(FcitxKey_Tab);
-    const bool back = key.check(FcitxKey_Left) || key.check(FcitxKey_Up) ||
-                      key.check(FcitxKey_ISO_Left_Tab, fcitx::KeyState::Shift);
-    if ((forward || back) && list && list->toCursorMovable()) {
-      forward ? list->toCursorMovable()->nextCandidate()
-              : list->toCursorMovable()->prevCandidate();
-      showPreedit(ic, highlighted(ic));
-      ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
-      return event.filterAndAccept();
+      if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter) {
+        if (kolom_enter_commits(session_)) {
+          commitHighlighted(ic);
+        } else {
+          auto typed = take(kolom_aux(session_));
+          clear(ic);
+          ic->commitString(typed);
+        }
+        return event.filterAndAccept();
+      }
+      if (sym == FcitxKey_space) {
+        commitHighlighted(ic);
+        return; // the space itself goes to the app
+      }
+      auto list = ic->inputPanel().candidateList();
+      const bool shift = key.states().test(fcitx::KeyState::Shift);
+      const bool forward = sym == FcitxKey_Right || sym == FcitxKey_Down ||
+                           (sym == FcitxKey_Tab && !shift);
+      const bool back = sym == FcitxKey_Left || sym == FcitxKey_Up ||
+                        sym == FcitxKey_ISO_Left_Tab ||
+                        (sym == FcitxKey_Tab && shift);
+      if ((forward || back) && list && list->toCursorMovable()) {
+        forward ? list->toCursorMovable()->nextCandidate()
+                : list->toCursorMovable()->prevCandidate();
+        showPreedit(ic, highlighted(ic));
+        ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+        return event.filterAndAccept();
+      }
     }
   }
 
