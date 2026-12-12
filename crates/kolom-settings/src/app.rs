@@ -257,7 +257,15 @@ pub fn word_file(paths: &Paths, kind: &str) -> Option<PathBuf> {
 /// `[[typed, value], ...]`, sorted by what is typed.
 pub fn words_json(paths: &Paths, kind: &str) -> String {
     let map = word_file(paths, kind).map(|f| read_map(&f)).unwrap_or_default();
-    serde_json::to_string(&map.into_iter().collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into())
+    let stats = kolom_core::Stats::read(&paths.stats_file());
+    let rows: Vec<(String, String, u32, u64)> = map
+        .into_iter()
+        .map(|(typed, value)| {
+            let (count, last) = stats.words.get(&value).map_or((0, 0), |e| (e.count, e.last));
+            (typed, value, count, last)
+        })
+        .collect();
+    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
 }
 
 fn edit_words(paths: &Paths, kind: &str, f: impl FnOnce(&mut std::collections::BTreeMap<String, String>)) {
@@ -268,6 +276,20 @@ fn edit_words(paths: &Paths, kind: &str, f: impl FnOnce(&mut std::collections::B
         f(&mut map);
         let _ = write_map(&file, &map);
     }
+}
+
+/// Change an entry's key and value in one write. `overwrite`: replace an
+/// entry that already uses `new`; without it, Err("exists").
+pub fn rename_word(paths: &Paths, kind: &str, old: &str, new: &str, value: &str, overwrite: bool) -> Result<(), String> {
+    let file = word_file(paths, kind).ok_or("Unknown list")?;
+    if old != new && !overwrite && read_map(&file).contains_key(new) {
+        return Err("exists".into());
+    }
+    edit_words(paths, kind, |m| {
+        m.remove(old);
+        m.insert(new.to_owned(), value.to_owned());
+    });
+    Ok(())
 }
 
 pub fn set_word(paths: &Paths, kind: &str, typed: &str, value: &str) {
@@ -473,10 +495,10 @@ mod tests {
         let (_d, p) = root();
         set_word(&p, "autocorrect", "bd", "bangladesh");
         set_word(&p, "autocorrect", "ai", "ami");
-        let v: Vec<(String, String)> = serde_json::from_str(&words_json(&p, "autocorrect")).unwrap();
-        assert_eq!(v, vec![("ai".into(), "ami".into()), ("bd".into(), "bangladesh".into())]);
+        let v: Vec<(String, String, u32, u64)> = serde_json::from_str(&words_json(&p, "autocorrect")).unwrap();
+        assert_eq!(v, vec![("ai".into(), "ami".into(), 0, 0), ("bd".into(), "bangladesh".into(), 0, 0)]);
         remove_word(&p, "autocorrect", "ai");
-        assert_eq!(serde_json::from_str::<Vec<(String, String)>>(&words_json(&p, "autocorrect")).unwrap().len(), 1);
+        assert_eq!(serde_json::from_str::<Vec<(String, String, u32, u64)>>(&words_json(&p, "autocorrect")).unwrap().len(), 1);
         clear_words(&p, "autocorrect");
         assert_eq!(words_json(&p, "autocorrect"), "[]");
         assert_eq!(words_json(&p, "nope"), "[]");
@@ -640,5 +662,37 @@ mod tests {
         let (_d, p) = root();
         let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert_eq!(v["app"]["theme"], "system");
+    }
+    #[test]
+    fn rename_keeps_one_entry() {
+        let (_d, p) = root();
+        set_word(&p, "autocorrect", "bd", "bangladesh");
+        rename_word(&p, "autocorrect", "bd", "bdesh", "bangladesh", false).unwrap();
+        let v: Vec<(String, String, u32, u64)> = serde_json::from_str(&words_json(&p, "autocorrect")).unwrap();
+        assert_eq!(v, vec![("bdesh".into(), "bangladesh".into(), 0, 0)]);
+    }
+
+    #[test]
+    fn rename_onto_existing_key_is_refused_without_overwrite() {
+        let (_d, p) = root();
+        set_word(&p, "autocorrect", "a", "ami");
+        set_word(&p, "autocorrect", "b", "tumi");
+        assert_eq!(rename_word(&p, "autocorrect", "a", "b", "ami", false).unwrap_err(), "exists");
+        let v: Vec<(String, String, u32, u64)> = serde_json::from_str(&words_json(&p, "autocorrect")).unwrap();
+        assert_eq!(v.len(), 2);
+        rename_word(&p, "autocorrect", "a", "b", "ami", true).unwrap();
+        let v: Vec<(String, String, u32, u64)> = serde_json::from_str(&words_json(&p, "autocorrect")).unwrap();
+        assert_eq!(v, vec![("b".into(), "ami".into(), 0, 0)]);
+    }
+
+    #[test]
+    fn learned_rows_carry_stats() {
+        let (_d, p) = root();
+        set_word(&p, "learned", "proshno", "পরশন");
+        let mut s = kolom_core::Stats::default();
+        s.record("পরশন", 42);
+        s.write(&p.stats_file()).unwrap();
+        let v: Vec<(String, String, u32, u64)> = serde_json::from_str(&words_json(&p, "learned")).unwrap();
+        assert_eq!(v, vec![("proshno".into(), "পরশন".into(), 1, 42)]);
     }
 }

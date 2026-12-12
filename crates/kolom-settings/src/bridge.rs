@@ -64,6 +64,9 @@ pub mod qobject {
         #[cxx_name = "setWord"]
         fn set_word(self: &Backend, kind: &QString, typed: &QString, value: &QString);
         #[qinvokable]
+        #[cxx_name = "renameWord"]
+        fn rename_word(self: &Backend, kind: &QString, old: &QString, renamed: &QString, value: &QString, overwrite: bool) -> QString;
+        #[qinvokable]
         #[cxx_name = "removeWord"]
         fn remove_word(self: &Backend, kind: &QString, typed: &QString);
         #[qinvokable]
@@ -210,6 +213,12 @@ impl qobject::Backend {
 
     fn set_word(&self, kind: &QString, typed: &QString, value: &QString) {
         app::set_word(&self.rust().paths, &kind.to_string(), &typed.to_string(), &value.to_string());
+    }
+
+    /// "" when done, "exists" when `renamed` is taken and `!overwrite`, else an error.
+    fn rename_word(&self, kind: &QString, old: &QString, renamed: &QString, value: &QString, overwrite: bool) -> QString {
+        let r = app::rename_word(&self.rust().paths, &kind.to_string(), &old.to_string(), &renamed.to_string(), &value.to_string(), overwrite);
+        QString::from(&r.err().unwrap_or_default())
     }
 
     fn remove_word(&self, kind: &QString, typed: &QString) {
