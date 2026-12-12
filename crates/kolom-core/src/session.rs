@@ -3,7 +3,7 @@ use crate::files::{quarantine_if_broken, stamp, Stamp};
 use crate::keys::riti_key;
 use crate::settings::{self, Settings};
 use crate::files::now_secs;
-use crate::{Paths, Stats, Status};
+use crate::{rank, Paths, Stats, Status};
 use riti::context::RitiContext;
 use riti::suggestion::Suggestion;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -20,7 +20,7 @@ pub struct View {
     /// True when there is one suggestion and no list (show_list is off).
     pub lonely: bool,
     /// For each shown candidate, its index in riti's own list.
-    riti_index: Vec<usize>,
+    pub(crate) riti_index: Vec<Option<usize>>,
 }
 
 /// One typing session: one riti context plus everything Kolom adds around it.
@@ -35,6 +35,8 @@ pub struct Session {
     pub(crate) typed: String,
     /// `\` English mode: the text after the `\`.
     pub(crate) english: Option<String>,
+    /// The word typed before this one (for next-word order and suggestions).
+    pub(crate) prev: Option<String>,
     // Last seen file stamps, to spot outside changes (Task 6).
     config_stamp: Stamp,
     learned_stamp: Stamp,
@@ -45,10 +47,14 @@ pub struct Session {
     rebuilds: u64,
 }
 
+/// Kolom adds its own word to the list only from this frequency class up.
+/// Real words are mostly 100+; misspellings and fragments are lower.
+const MIN_OWN_FREQUENCY: u8 = 100;
+
 impl View {
     /// A view with one word and no list.
     pub(crate) fn lonely_text(text: String) -> View {
-        View { candidates: vec![text], selected: 0, aux: String::new(), lonely: true, riti_index: vec![0] }
+        View { candidates: vec![text], selected: 0, aux: String::new(), lonely: true, riti_index: vec![None] }
     }
     /// The text shown in the app, underlined: the highlighted candidate.
     pub fn preedit(&self) -> &str {
@@ -90,6 +96,7 @@ impl Session {
             view: View::default(),
             typed: String::new(),
             english: None,
+            prev: None,
             rebuilds: 0,
         }
     }
@@ -124,7 +131,7 @@ impl Session {
             self.sync();
         }
         self.typed.push(c);
-        let riti_selected = self.view.riti_index.get(highlighted).copied().unwrap_or(0);
+        let riti_selected = self.view.riti_index.get(highlighted).copied().flatten().unwrap_or(0);
         let s = self.ctx.get_suggestion_for_key(key, 0, riti_selected.min(255) as u8);
         self.set_view(&s);
         true
@@ -171,7 +178,7 @@ impl Session {
         }
         let shown = if shown < self.view.candidates.len() { shown } else { self.view.selected };
         let text = self.view.candidates.get(shown).cloned().unwrap_or_default();
-        let riti_index = self.view.riti_index.get(shown).copied().unwrap_or(0);
+        let riti_index = self.view.riti_index.get(shown).copied().flatten();
         // riti saves learned words with unwrap(): a read-only data dir panics.
         // The text must still be typed.
         if !learn || !self.settings.typing.learn {
@@ -181,6 +188,14 @@ impl Session {
             return text;
         }
         let ctx = &self.ctx;
+        let Some(riti_index) = riti_index else {
+            // Kolom's own word: riti has nothing to learn.
+            self.ctx.finish_input_session();
+            self.count(&text);
+            self.view = View::default();
+            self.typed.clear();
+            return text;
+        };
         if catch_unwind(AssertUnwindSafe(|| ctx.candidate_committed(riti_index))).is_err() {
             self.ctx.finish_input_session();
             self.note_engine_error("Could not save learned words.".into());
@@ -235,6 +250,7 @@ impl Session {
         self.view = View::default();
         self.typed.clear();
         self.english = None;
+        self.prev = None;
     }
 
     /// Record an engine problem for the settings app.
@@ -313,40 +329,77 @@ impl Session {
                 selected: 0,
                 aux: self.typed.clone(),
                 lonely: true,
-                riti_index: vec![0],
+                riti_index: vec![Some(0)],
             };
             return;
         }
         let all = s.get_suggestions();
         let keep_emoji = self.settings.suggestions.emoji;
-        let (mut candidates, mut riti_index): (Vec<String>, Vec<usize>) = all
+        let (mut candidates, mut riti_index): (Vec<String>, Vec<Option<usize>>) = all
             .iter()
             .enumerate()
             .filter(|(_, w)| keep_emoji || !is_emoji(w))
-            .map(|(i, w)| (w.clone(), i))
+            .map(|(i, w)| (w.clone(), Some(i)))
             .unzip();
         if candidates.is_empty() {
             // Only emoji: show them rather than an empty list that types nothing.
             candidates = all.to_vec();
-            riti_index = (0..all.len()).collect();
+            riti_index = (0..all.len()).map(Some).collect();
         }
+        // riti's list, then Kolom's own finds that riti does not have.
+        let mut cands: Vec<rank::Cand> = candidates
+            .into_iter()
+            .zip(riti_index)
+            .enumerate()
+            .map(|(pos, (w, i))| rank::Cand { word: w, riti: i, closeness: (1.0 - 0.1 * pos as f32).max(0.3) })
+            .collect();
+        let typed = self.typed.clone();
+        let extra = |input: &str, closeness: f32, cands: &mut Vec<rank::Cand>| {
+            let mut found: Vec<String> = crate::avro::search(input)
+                .into_iter()
+                .filter(|w| !cands.iter().any(|c| crate::words::norm(&c.word) == crate::words::norm(w)))
+                // Rare words and a trailing ঃ (a colon in the source text) are noise.
+                .filter(|w| crate::words::frequency(w) >= MIN_OWN_FREQUENCY && !w.ends_with('ঃ'))
+                .collect();
+            found.sort_by_key(|w| std::cmp::Reverse(crate::words::frequency(w)));
+            for w in found.into_iter().take(5) {
+                cands.push(rank::Cand { word: w, riti: None, closeness });
+            }
+        };
+        extra(&typed, 0.8, &mut cands);
+        if self.settings.suggestions.near_spellings {
+            for v in rank::variants(&typed) {
+                extra(&v, 0.56, &mut cands);
+            }
+        }
+        let cands = rank::order(cands, &typed, self.prev.as_deref(), &self.stats);
+        let (candidates, riti_index): (Vec<String>, Vec<Option<usize>>) =
+            cands.into_iter().map(|c| (c.word, c.riti)).unzip();
+
         // Typing switches act on riti's output. Changing a candidate's text
         // can make two the same: keep the first.
         let mut seen = std::collections::HashSet::new();
-        let (mut candidates, mut riti_index): (Vec<String>, Vec<usize>) = candidates
+        let (mut candidates, mut riti_index): (Vec<String>, Vec<Option<usize>>) = candidates
             .into_iter()
             .zip(riti_index)
             .map(|(w, i)| (self.localize(&w), i))
             .filter(|(w, _)| seen.insert(w.clone()))
             .unzip();
         let previous = s.previously_selected_index();
-        let mut selected = riti_index.iter().position(|&i| i == previous).unwrap_or(0);
+        let mut selected = riti_index.iter().position(|&i| i == Some(previous)).unwrap_or(0);
         let size = self.settings.list.size();
         if selected >= size {
             selected = 0;
         }
-        candidates.truncate(size);
-        riti_index.truncate(size);
+        // A short list loses words from the middle: the English word and
+        // emoji at the end stay.
+        if candidates.len() > size {
+            let tail = candidates.iter().rev().take_while(|w| **w == self.typed || is_emoji(w)).count().min(size - 1);
+            let cut = candidates.len() - size;
+            let from = candidates.len() - tail - cut;
+            candidates.drain(from..from + cut);
+            riti_index.drain(from..from + cut);
+        }
         let aux = if self.settings.list.show_typed { s.get_auxiliary_text().to_owned() } else { String::new() };
         self.view = View {
             candidates,

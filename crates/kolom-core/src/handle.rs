@@ -79,7 +79,11 @@ impl Session {
                             return Outcome { commit: self.pick(i, m.private), used: true };
                         }
                     }
-                    KeyKind::Space => return Outcome { commit: self.finish(m.private), used: false },
+                    KeyKind::Space => {
+                        let commit = self.finish(m.private);
+                        self.prev = Some(commit.clone()).filter(|w| !w.is_empty());
+                        return Outcome { commit, used: false };
+                    }
                     _ if (forward || back) && self.has_list() => {
                         self.move_highlight(forward);
                         return used();
@@ -97,7 +101,9 @@ impl Session {
             }
         }
         // Shortcuts and keys Kolom does not take: type the word, the app gets the key.
-        Outcome { commit: self.finish(m.private), used: false }
+        let commit = self.finish(m.private);
+        self.prev = None;
+        Outcome { commit, used: false }
     }
 
     /// Type the highlighted word, if a word is open, and end it.
@@ -181,7 +187,7 @@ impl Session {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::session::tests::session_with;
 
@@ -191,7 +197,7 @@ mod tests {
     const ALT: Mods = Mods { alt: true, ..NONE };
     const PRIVATE: Mods = Mods { private: true, ..NONE };
 
-    fn typ(s: &mut Session, text: &str) {
+    pub(crate) fn typ(s: &mut Session, text: &str) {
         for c in text.chars() {
             assert!(s.handle(KeyKind::Char(c), NONE).used, "{c:?}");
         }
@@ -460,5 +466,55 @@ mod tests {
         other.write(&s.paths.stats_file()).unwrap();
         typ(&mut s, "ami");
         assert!(s.stats().words.contains_key("তুমি"));
+    }
+    #[test]
+    fn kolom_finds_words_riti_lacks() {
+        // A wordfreq word that is not in riti's list: found by Kolom's own search.
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "lokdaun");
+        assert!(s.view().candidates.iter().any(|w| w == "লকডাউন"), "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn near_spellings_find_the_word() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "bangala");
+        assert!(s.view().candidates.iter().any(|w| w == "বাংলা"), "{:?}", s.view().candidates);
+        let (_d, mut s) = session_with("[suggestions]\nnear_spellings = false\n");
+        typ(&mut s, "bangala");
+        assert!(!s.view().candidates.iter().any(|w| w == "বাংলা"), "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn kolom_only_word_commits_and_counts() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "lokdaun");
+        let i = s.view().candidates.iter().position(|w| w == "লকডাউন").unwrap();
+        assert_eq!(s.pick(i, false), "লকডাউন");
+        assert_eq!(s.stats().words["লকডাউন"].count, 1);
+        assert!(!s.busy());
+    }
+
+    #[test]
+    fn picked_words_move_up() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "kotha");
+        let words = s.view().candidates.clone();
+        // A riti word: riti's last pick sets the highlight (spec §3.2).
+        let riti = s.view().riti_index.clone();
+        let target = (1..words.len()).rev().find(|&i| words[i] != "kotha" && riti[i].is_some()).unwrap();
+        let word = words[target].clone();
+        s.handle(KeyKind::Escape, NONE);
+        for _ in 0..8 {
+            typ(&mut s, "kotha");
+            let i = s.view().candidates.iter().position(|w| *w == word).unwrap();
+            s.pick(i, false);
+        }
+        typ(&mut s, "kotha");
+        let now = s.view().candidates.iter().position(|w| *w == word).unwrap();
+        // The spec's weights: 8 picks move a word up; riti's highlight then
+        // makes it the word Space types.
+        assert!(now < target, "{word} still at {now}: {:?}", s.view().candidates);
+        assert_eq!(s.view().selected, now, "the picked word is highlighted");
     }
 }

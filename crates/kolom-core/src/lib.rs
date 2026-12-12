@@ -1,5 +1,6 @@
 //! Kolom core: Bangla phonetic typing on top of riti.
 
+mod avro;
 pub mod emoji;
 pub mod ffi;
 pub mod files;
@@ -7,6 +8,7 @@ mod handle;
 pub mod import;
 pub mod keys;
 pub mod paths;
+mod rank;
 pub mod session;
 pub mod settings;
 pub mod stats;
