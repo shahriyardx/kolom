@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/kolom-core"]
+members = ["crates/kolom-core", "crates/kolom-settings"]
 
 [workspace.package]
 version = "0.1.0"

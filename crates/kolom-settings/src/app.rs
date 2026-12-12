@@ -1,0 +1,232 @@
+//! Everything the settings app does, as plain Rust. The QML bridge only calls these.
+use kolom_core::files::write_atomic;
+use kolom_core::{settings, Paths, Settings, Status};
+use std::path::{Path, PathBuf};
+
+use std::fs;
+use std::io::ErrorKind;
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Every switch the app shows, as (section, key) in config.toml.
+pub const KEYS: [(&str, &str); 6] = [
+    ("suggestions", "emoji"),
+    ("suggestions", "include_english"),
+    ("suggestions", "show_list"),
+    ("typing", "smart_quotes"),
+    ("list", "horizontal"),
+    ("list", "enter_commits"),
+];
+
+/// The normal XDG paths, or all files under `$KOLOM_ROOT` (tests, screenshots).
+pub fn paths() -> Paths {
+    match std::env::var_os("KOLOM_ROOT") {
+        Some(root) => Paths::under(Path::new(&root)),
+        None => Paths::from_xdg(),
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Turn one setting on or off in config.toml, keeping comments and other keys.
+/// Refuses unknown keys and a file that does not parse (it would be lost).
+pub fn set_setting(paths: &Paths, key: &str, on: bool) -> Result<(), String> {
+    let (section, name) = key
+        .split_once('.')
+        .filter(|k| KEYS.contains(k))
+        .ok_or_else(|| format!("Unknown setting: {key}"))?;
+    let text = match fs::read_to_string(&paths.config_file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    doc[section][name] = toml_edit::value(on);
+    write_atomic(&paths.config_file, doc.to_string().as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Move config.toml aside as config.toml.old-<seconds>; Kolom then uses the defaults.
+pub fn reset_settings(paths: &Paths) {
+    let old = paths.config_file.with_file_name(format!("config.toml.old-{}", now()));
+    let _ = fs::rename(&paths.config_file, old);
+}
+
+/// Problems the user already dismissed, so the banner stays away. The engine
+/// owns status.json; the app never writes it.
+fn dismissed_file(paths: &Paths) -> PathBuf {
+    paths.state_dir.join("dismissed.json")
+}
+
+fn dismissed(paths: &Paths) -> Vec<String> {
+    fs::read(dismissed_file(paths))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Hide the current moved-file and engine problems.
+pub fn dismiss_problems(paths: &Paths) {
+    let status = Status::read(&paths.status_file());
+    let mut list = dismissed(paths);
+    list.extend(status.moved_files);
+    list.extend(status.engine_error);
+    if let Ok(bytes) = serde_json::to_vec(&list) {
+        let _ = write_atomic(&dismissed_file(paths), &bytes);
+    }
+}
+
+/// Everything QML shows, as one JSON object.
+pub fn state_json(paths: &Paths, openbangla: Option<&Path>) -> String {
+    let (settings, settings_error) = match settings::load(&paths.config_file) {
+        Ok(s) => (s, String::new()),
+        Err(e) => (Settings::default(), e),
+    };
+    let status = Status::read(&paths.status_file());
+    let hidden = dismissed(paths);
+    let moved: Vec<String> = status.moved_files.into_iter().filter(|m| !hidden.contains(m)).collect();
+    let engine_error = status.engine_error.filter(|e| !hidden.contains(e)).unwrap_or_default();
+    serde_json::json!({
+        "settings": settings,
+        "settings_error": settings_error,
+        "moved": moved,
+        "engine_error": engine_error,
+        "ime": if std::env::var_os("KOLOM_ROOT").is_some() { "test" } else { ime_state() },
+        "import_offer": import_offer(paths, openbangla),
+        "version": env!("CARGO_PKG_VERSION"),
+    })
+    .to_string()
+}
+
+/// Is Kolom in the fcitx5 profile (~/.config/fcitx5/profile)?
+pub fn fcitx5_has_kolom(profile: &str) -> bool {
+    profile.lines().any(|l| l.trim() == "Name=kolom")
+}
+
+/// Is Kolom in `gsettings get org.freedesktop.ibus.general preload-engines`?
+pub fn ibus_has_kolom(gsettings_out: &str) -> bool {
+    gsettings_out.contains("'kolom'")
+}
+
+/// "fcitx5-ready", "fcitx5-missing", "ibus-ready", "ibus-missing" or "none".
+pub fn ime_state() -> &'static str {
+    let profile = dirs::config_dir().map(|d| d.join("fcitx5/profile"));
+    if let Some(text) = profile.and_then(|p| fs::read_to_string(p).ok()) {
+        return if fcitx5_has_kolom(&text) { "fcitx5-ready" } else { "fcitx5-missing" };
+    }
+    match Command::new("gsettings").args(["get", "org.freedesktop.ibus.general", "preload-engines"]).output() {
+        Ok(o) if o.status.success() => {
+            if ibus_has_kolom(&String::from_utf8_lossy(&o.stdout)) { "ibus-ready" } else { "ibus-missing" }
+        }
+        _ => "none",
+    }
+}
+
+/// Filled in by Task 3.
+pub fn import_offer(_paths: &Paths, _openbangla: Option<&Path>) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn root() -> (tempfile::TempDir, Paths) {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths::under(d.path());
+        (d, p)
+    }
+
+    #[test]
+    fn set_setting_creates_the_file_and_the_engine_reads_it() {
+        let (_d, p) = root();
+        set_setting(&p, "suggestions.emoji", true).unwrap();
+        set_setting(&p, "list.horizontal", false).unwrap();
+        let s = settings::load(&p.config_file).unwrap();
+        assert!(s.suggestions.emoji);
+        assert!(!s.list.horizontal);
+        assert!(s.suggestions.show_list);
+    }
+
+    #[test]
+    fn set_setting_keeps_comments_and_other_keys() {
+        let (_d, p) = root();
+        fs::write(&p.config_file, "# my note\n[suggestions]\nemoji = false # keep\nfuture = 1\n").unwrap();
+        set_setting(&p, "suggestions.emoji", true).unwrap();
+        let text = fs::read_to_string(&p.config_file).unwrap();
+        assert!(text.contains("# my note"), "{text}");
+        assert!(text.contains("future = 1"), "{text}");
+        assert!(settings::load(&p.config_file).unwrap().suggestions.emoji);
+    }
+
+    #[test]
+    fn set_setting_refuses_unknown_keys() {
+        let (_d, p) = root();
+        assert!(set_setting(&p, "suggestions.nope", true).is_err());
+        assert!(set_setting(&p, "emoji", true).is_err());
+        assert!(!p.config_file.exists());
+    }
+
+    #[test]
+    fn set_setting_refuses_a_broken_file() {
+        let (_d, p) = root();
+        fs::write(&p.config_file, "[suggestions\nemoji = ").unwrap();
+        assert!(set_setting(&p, "suggestions.emoji", true).is_err());
+        assert_eq!(fs::read_to_string(&p.config_file).unwrap(), "[suggestions\nemoji = ");
+    }
+
+    #[test]
+    fn reset_moves_the_file_aside() {
+        let (_d, p) = root();
+        fs::write(&p.config_file, "broken = = =").unwrap();
+        reset_settings(&p);
+        assert!(!p.config_file.exists());
+        let kept = fs::read_dir(p.config_file.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().starts_with("config.toml.old-"));
+        assert!(kept);
+    }
+
+    #[test]
+    fn state_shows_settings_and_errors() {
+        let (_d, p) = root();
+        fs::write(&p.config_file, "[suggestions]\nemoji = true\n").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        assert_eq!(v["settings"]["suggestions"]["emoji"], true);
+        assert_eq!(v["settings_error"], "");
+        assert_eq!(v["import_offer"], false);
+
+        fs::write(&p.config_file, "[suggestions]\nemoji = \n").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        assert!(v["settings_error"].as_str().unwrap().contains("line 2"));
+    }
+
+    #[test]
+    fn dismissed_problems_stay_hidden() {
+        let (_d, p) = root();
+        Status {
+            settings_error: None,
+            moved_files: vec!["/x/autocorrect.json.broken-1".into()],
+            engine_error: Some("Could not save learned words.".into()),
+        }
+        .write(&p.status_file());
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        assert_eq!(v["moved"].as_array().unwrap().len(), 1);
+        assert_eq!(v["engine_error"], "Could not save learned words.");
+        dismiss_problems(&p);
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        assert_eq!(v["moved"].as_array().unwrap().len(), 0);
+        assert_eq!(v["engine_error"], "");
+    }
+
+    #[test]
+    fn ime_detection() {
+        assert!(fcitx5_has_kolom("[Groups/0/Items/1]\n# Name\nName=kolom\n# Layout\n"));
+        assert!(!fcitx5_has_kolom("[Groups/0/Items/1]\nName=openbangla\n"));
+        assert!(ibus_has_kolom("['xkb:us::eng', 'kolom']\n"));
+        assert!(!ibus_has_kolom("@as []\n"));
+    }
+}
