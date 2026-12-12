@@ -9,10 +9,12 @@ pub mod keys;
 pub mod paths;
 pub mod session;
 pub mod settings;
+pub mod stats;
 pub mod status;
 
 pub use handle::{KeyKind, Mods, Outcome};
 pub use paths::Paths;
 pub use session::{Session, View};
 pub use settings::Settings;
+pub use stats::Stats;
 pub use status::Status;

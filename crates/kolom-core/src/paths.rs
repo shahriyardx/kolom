@@ -34,6 +34,11 @@ impl Paths {
         }
     }
 
+    /// Kolom's own counts of typed words.
+    pub fn stats_file(&self) -> PathBuf {
+        self.data_dir.join("stats.json")
+    }
+
     pub fn learned_file(&self) -> PathBuf {
         self.data_dir.join("phonetic-candidate-selection.json")
     }

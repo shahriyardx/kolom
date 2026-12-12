@@ -2,7 +2,8 @@ use crate::emoji::is_emoji;
 use crate::files::{quarantine_if_broken, stamp, Stamp};
 use crate::keys::riti_key;
 use crate::settings::{self, Settings};
-use crate::{Paths, Status};
+use crate::files::now_secs;
+use crate::{Paths, Stats, Status};
 use riti::context::RitiContext;
 use riti::suggestion::Suggestion;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -38,6 +39,8 @@ pub struct Session {
     config_stamp: Stamp,
     learned_stamp: Stamp,
     autocorrect_stamp: Stamp,
+    stats: Stats,
+    stats_stamp: Stamp,
     // How many times the riti context was rebuilt. Tests read it.
     rebuilds: u64,
 }
@@ -78,6 +81,8 @@ impl Session {
             config_stamp: stamp(&paths.config_file),
             learned_stamp: stamp(&paths.learned_file()),
             autocorrect_stamp: stamp(&paths.autocorrect_file()),
+            stats: Stats::read(&paths.stats_file()),
+            stats_stamp: stamp(&paths.stats_file()),
             paths,
             settings,
             ctx,
@@ -95,6 +100,10 @@ impl Session {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    pub fn stats(&self) -> &Stats {
+        &self.stats
     }
 
     pub fn status(&self) -> &Status {
@@ -178,9 +187,44 @@ impl Session {
         }
         // riti may have just written the learned-words file: that is our own change.
         self.learned_stamp = stamp(&self.paths.learned_file());
+        self.count(&text);
         self.view = View::default();
         self.typed.clear();
         text
+    }
+
+    /// Count a typed word in the stats file (only when learning).
+    pub(crate) fn count(&mut self, word: &str) {
+        if word.is_empty() {
+            return;
+        }
+        self.stats.record(word, now_secs());
+        let _ = self.stats.write(&self.paths.stats_file());
+        self.stats_stamp = stamp(&self.paths.stats_file());
+    }
+
+    /// Ctrl+Delete: forget the highlighted word — its stats and every riti
+    /// pick of it — then show the same typed letters again.
+    pub(crate) fn forget_highlighted(&mut self) {
+        let Some(word) = self.view.candidates.get(self.view.selected).cloned() else { return };
+        if self.stats.words.remove(&word).is_some() {
+            let _ = self.stats.write(&self.paths.stats_file());
+            self.stats_stamp = stamp(&self.paths.stats_file());
+        }
+        let learned = self.paths.learned_file();
+        let mut picks = crate::files::read_map(&learned);
+        let before = picks.len();
+        picks.retain(|_, v| *v != word);
+        if picks.len() != before {
+            let _ = crate::files::write_map(&learned, &picks);
+        }
+        // riti keeps its own copy of the picks: rebuild it, then retype.
+        let typed = std::mem::take(&mut self.typed);
+        self.ctx.finish_input_session();
+        self.learned_stamp = None; // forces sync() to rebuild riti
+        for c in typed.chars() {
+            self.key(c, 0);
+        }
     }
 
     /// Drop the open word without typing anything.
@@ -208,6 +252,12 @@ impl Session {
     /// Any change rebuilds the riti context: measured at 3 ms, and always right.
     pub fn sync(&mut self) {
         let mut changed = false;
+
+        let stats_stamp = stamp(&self.paths.stats_file());
+        if stats_stamp != self.stats_stamp {
+            self.stats = Stats::read(&self.paths.stats_file());
+            self.stats_stamp = stamp(&self.paths.stats_file());
+        }
 
         let config_stamp = stamp(&self.paths.config_file);
         if config_stamp != self.config_stamp {

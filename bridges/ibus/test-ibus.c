@@ -149,6 +149,11 @@ int main(void) {
   type(ic2, "proshno ", 0);
   expect("two contexts share learning", "পরশন");
 
+  type(ic2, "proshno", 0);
+  ibus_input_context_process_key_event(ic2, IBUS_KEY_Delete, 0, IBUS_CONTROL_MASK);
+  type(ic2, " ", 0);
+  expect("ctrl delete forgets a pick", "প্রশ্ন");
+
   /* password field: types, learns nothing */
   ibus_input_context_set_content_type(ic2, IBUS_INPUT_PURPOSE_PASSWORD, 0);
   type(ic2, "bhalo", 0);

@@ -51,6 +51,10 @@ impl Session {
             return used();
         }
         if self.in_session() && !m.alt {
+            if kind == KeyKind::Delete && m.ctrl && self.has_list() {
+                self.forget_highlighted();
+                return used();
+            }
             if kind == KeyKind::Backspace {
                 // Shift is ignored: Avro typists often still hold it.
                 self.backspace(m.ctrl);
@@ -395,5 +399,66 @@ mod tests {
         assert!(s.handle(KeyKind::Char('9'), NONE).used);
         assert!(s.busy());
         assert!(s.view().preedit().ends_with('৯'), "{:?}", s.view().preedit());
+    }
+    #[test]
+    fn typing_a_word_counts_it() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert_eq!(s.stats().words["আমি"].count, 2);
+        let on_disk = crate::stats::Stats::read(&s.paths.stats_file());
+        assert_eq!(on_disk.words["আমি"].count, 2);
+    }
+
+    #[test]
+    fn private_and_learning_off_count_nothing() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, PRIVATE);
+        assert!(s.stats().words.is_empty());
+        let (_d, mut s) = session_with("[typing]\nlearn = false\n");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert!(s.stats().words.is_empty());
+    }
+
+    #[test]
+    fn ctrl_delete_forgets_the_highlighted_word() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "proshno");
+        s.handle(KeyKind::Right, NONE);
+        s.handle(KeyKind::Right, NONE);
+        s.handle(KeyKind::Space, NONE); // learn পরশন
+        typ(&mut s, "proshno");
+        assert_eq!(s.view().preedit(), "পরশন");
+        assert_eq!(s.handle(KeyKind::Delete, CTRL), out("", true));
+        assert!(s.busy(), "the word stays open");
+        assert_eq!(s.view().preedit(), "প্রশ্ন", "riti's own first word again");
+        assert!(!s.stats().words.contains_key("পরশন"));
+        assert!(!std::fs::read_to_string(s.paths.learned_file()).unwrap().contains("পরশন"));
+    }
+
+    #[test]
+    fn ctrl_delete_on_english_word() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "proshno");
+        for _ in 0..s.view().candidates.len() - 1 {
+            s.handle(KeyKind::Right, NONE);
+        }
+        assert_eq!(s.view().preedit(), "proshno");
+        assert_eq!(s.handle(KeyKind::Delete, CTRL), out("", true));
+        assert!(s.busy());
+    }
+
+    #[test]
+    fn stats_edited_outside_are_read_between_words() {
+        let (_d, mut s) = session_with("");
+        let mut other = crate::stats::Stats::default();
+        other.record("তুমি", 1);
+        other.write(&s.paths.stats_file()).unwrap();
+        typ(&mut s, "ami");
+        assert!(s.stats().words.contains_key("তুমি"));
     }
 }

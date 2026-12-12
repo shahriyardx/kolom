@@ -16,6 +16,10 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+pub fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 /// Modified time and size of a file, or None if it does not exist.
 /// Used to spot changes made by someone else.
 pub type Stamp = Option<(SystemTime, u64)>;
@@ -33,7 +37,7 @@ pub fn quarantine_if_broken(path: &Path) -> Option<PathBuf> {
     if serde_json::from_slice::<HashMap<String, String>>(&bytes).is_ok() {
         return None;
     }
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let secs = now_secs();
     let name = path.file_name()?.to_string_lossy().into_owned();
     let to = path.with_file_name(format!("{name}.broken-{secs}"));
     fs::rename(path, &to).ok()?;
