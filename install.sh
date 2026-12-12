@@ -91,7 +91,8 @@ esac
 # The newest release and its version.
 base="${KOLOM_RELEASE_URL:-}"
 if [ -z "$base" ]; then
-    tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+    # The "latest" page redirects to .../tag/<version>; the API has a low rate limit.
+    tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's|.*/tag/||p')
     [ -n "$tag" ] || die "could not find the latest release on GitHub. Check your internet connection."
     base="https://github.com/$REPO/releases/download/$tag"
     version="${tag#v}"
