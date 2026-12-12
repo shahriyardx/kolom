@@ -172,6 +172,17 @@ pub fn is_newer(current: &str, tag: &str) -> bool {
     matches!((version(current), version(tag)), (Some(c), Some(t)) if t > c)
 }
 
+/// True when app.toml exists but does not parse: it may say updates are
+/// off, and only a change the user makes may replace it.
+fn prefs_broken(paths: &Paths) -> bool {
+    fs::read_to_string(app_file(paths)).is_ok_and(|t| toml::from_str::<AppPrefs>(&t).is_err())
+}
+
+/// Is an update check due, by the prefs file? Never with a broken file.
+pub fn update_due_for(paths: &Paths, now: u64) -> bool {
+    !prefs_broken(paths) && update_due(&read_prefs(paths), now)
+}
+
 pub fn update_due(p: &AppPrefs, now: u64) -> bool {
     p.check_updates && now.saturating_sub(p.last_check) >= 86_400
 }
@@ -195,6 +206,9 @@ struct Release {
 }
 
 pub fn update_result(paths: &Paths, body: &str, now: u64) {
+    if prefs_broken(paths) {
+        return;
+    }
     let _ = set_pref(paths, "last_check", &now.to_string());
     if let Ok(r) = serde_json::from_str::<Release>(body) {
         if version(&r.tag_name).is_some() {
@@ -227,7 +241,7 @@ pub fn state_json(paths: &Paths, openbangla: Option<&Path>, ime: &str) -> String
         "update": {
             // Tests and screenshots (KOLOM_ROOT) never reach the network,
             // unless KOLOM_UPDATE_FORCE asks for it.
-            "due": update_due(&prefs, kolom_core::files::now_secs())
+            "due": update_due_for(paths, kolom_core::files::now_secs())
                 && (std::env::var_os("KOLOM_ROOT").is_none() || std::env::var_os("KOLOM_UPDATE_FORCE").is_some()),
             "url": std::env::var("KOLOM_UPDATE_URL").unwrap_or_else(|_| format!("https://api.github.com/repos/{REPO}/releases/latest")),
             "latest": prefs.latest,
@@ -805,5 +819,25 @@ mod tests {
         assert_eq!(read_prefs(&p).latest, "9.0.0");
         let v: serde_json::Value = serde_json::from_str(&state_json(&p, None, "test")).unwrap();
         assert_eq!(v["update"]["newer"], true);
+    }
+
+    #[test]
+    fn broken_app_toml_is_not_overwritten_by_the_update_check() {
+        let (_d, p) = root();
+        std::fs::create_dir_all(app_file(&p).parent().unwrap()).unwrap();
+        std::fs::write(app_file(&p), "check_updates = = false").unwrap();
+        assert!(!update_due_for(&p, 9_999_999), "a broken file may say updates are off");
+        update_result(&p, r#"{"tag_name": "v9.0.0"}"#, 600);
+        assert_eq!(std::fs::read_to_string(app_file(&p)).unwrap(), "check_updates = = false");
+    }
+
+    #[test]
+    fn adding_onto_an_existing_shortcut_asks_first() {
+        let (_d, p) = root();
+        set_word(&p, "autocorrect", "b", "tumi");
+        assert_eq!(rename_word(&p, "autocorrect", "", "b", "ami", false).unwrap_err(), "exists");
+        rename_word(&p, "autocorrect", "", "c", "ami", false).unwrap();
+        let v: Vec<(String, String, u32, u64)> = serde_json::from_str(&words_json(&p, "autocorrect")).unwrap();
+        assert_eq!(v.len(), 2);
     }
 }

@@ -27,6 +27,9 @@ KPage {
         // Private: an input method (Kolom too) must not learn from this box.
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
         onTextChanged: t.res = JSON.parse(Backend.preview(text))
+        // Tab moves on to Copy instead of typing a tab.
+        KeyNavigation.priority: KeyNavigation.BeforeItem
+        KeyNavigation.tab: copyButton
         background: Rectangle {
             radius: 8
             color: Theme.card
@@ -49,6 +52,7 @@ KPage {
     RowLayout {
         spacing: 12
         KButton {
+            id: copyButton
             text: "Copy"
             primary: true
             enabled: t.res.text !== ""

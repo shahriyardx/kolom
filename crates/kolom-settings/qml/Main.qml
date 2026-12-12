@@ -27,6 +27,15 @@ ApplicationWindow {
         x.open("GET", u.url)
         x.setRequestHeader("Accept", "application/vnd.github+json")
         x.send()
+        updateTimeout.request = x
+        updateTimeout.start()
+    }
+    // A hung connection: give up after 5 s (status 0 → tried, next try tomorrow).
+    Timer {
+        id: updateTimeout
+        property var request: null
+        interval: 5000
+        onTriggered: if (request && request.readyState !== XMLHttpRequest.DONE) request.abort()
     }
 
     readonly property var info: JSON.parse(Backend.state)

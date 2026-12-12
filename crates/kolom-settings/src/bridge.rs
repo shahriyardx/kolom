@@ -205,7 +205,7 @@ impl qobject::Backend {
     }
 
     fn open_ime_settings(&self) {
-        let fcitx5 = dirs::config_dir().is_some_and(|d| d.join("fcitx5/profile").exists());
+        let fcitx5 = self.rust().ime.starts_with("fcitx5");
         let (cmd, args): (&str, &[&str]) =
             if fcitx5 { ("fcitx5-configtool", &[]) } else { ("gnome-control-center", &["keyboard"]) };
         // Wait in a thread so the closed tool leaves no zombie process.

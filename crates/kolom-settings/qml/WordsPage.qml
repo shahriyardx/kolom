@@ -23,9 +23,8 @@ KPage {
 
     function save(overwrite) {
         const t = typed.text.trim(), v = value.text.trim()
-        if (w.editing === "") {
-            Backend.setWord(w.kind, t, v)
-        } else if (Backend.renameWord(w.kind, w.editing, t, v, overwrite) === "exists") {
+        // Adding is renaming from "": both ask before replacing a shortcut.
+        if (Backend.renameWord(w.kind, w.editing, t, v, overwrite) === "exists") {
             replace.open()
             return
         }

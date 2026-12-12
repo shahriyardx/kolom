@@ -58,6 +58,11 @@ pub fn add_to_ibus() -> Result<String, String> {
     let engines = gsettings_list("org.freedesktop.ibus.general", "preload-engines")
         .ok_or("ibus is not installed or not set up.")?;
     let mut list = parse_gvariant_strings(&engines);
+    // An empty list means "the keyboard layout": keep one, or Kolom would be
+    // the only way to type. ponytail: US layout; read the real one if users ask.
+    if list.is_empty() {
+        list.push("xkb:us::eng".into());
+    }
     if !list.iter().any(|e| e == "kolom") {
         list.push("kolom".into());
         let v = format!("[{}]", list.iter().map(|e| format!("'{e}'")).collect::<Vec<_>>().join(", "));
@@ -66,7 +71,10 @@ pub fn add_to_ibus() -> Result<String, String> {
     // GNOME keeps its own list of input sources.
     if let Some(sources) = gsettings_list("org.gnome.desktop.input-sources", "sources") {
         let s = parse_gvariant_strings(&sources);
-        let pairs: Vec<(String, String)> = s.chunks(2).map(|p| (p[0].clone(), p.get(1).cloned().unwrap_or_default())).collect();
+        let mut pairs: Vec<(String, String)> = s.chunks(2).map(|p| (p[0].clone(), p.get(1).cloned().unwrap_or_default())).collect();
+        if pairs.is_empty() {
+            pairs.push(("xkb".into(), "us".into()));
+        }
         if !pairs.iter().any(|(k, v)| k == "ibus" && v == "kolom") {
             let mut all: Vec<String> = pairs.iter().map(|(k, v)| format!("('{k}', '{v}')")).collect();
             all.push("('ibus', 'kolom')".into());
@@ -76,9 +84,18 @@ pub fn add_to_ibus() -> Result<String, String> {
     Ok("Kolom is added to your input sources. Switch to it with Super+Space.".into())
 }
 
-/// Add Kolom to whichever framework is in use: fcitx5 first, then ibus.
+/// Is fcitx5 running (its name on the session bus)?
+fn fcitx5_running() -> bool {
+    run("gdbus", &[
+        "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+        "--method", "org.freedesktop.DBus.NameHasOwner", "org.fcitx.Fcitx5",
+    ])
+    .is_ok_and(|o| o.contains("true"))
+}
+
+/// Add Kolom to the running framework: fcitx5 when it runs, else ibus.
 pub fn add_kolom() -> Result<String, String> {
-    if fcitx5_profile().is_some() {
+    if fcitx5_running() {
         add_to_fcitx5()
     } else {
         add_to_ibus()
@@ -102,7 +119,8 @@ pub fn pick_state(fcitx5: Option<bool>, ibus: Option<bool>) -> &'static str {
 
 /// Checked at start and when the window is activated, not on every refresh.
 pub fn state() -> &'static str {
-    let fcitx5 = fcitx5_profile().map(|t| t.lines().any(|l| l.trim() == "Name=kolom"));
+    // Only the running fcitx5 counts: a leftover profile must not hide ibus.
+    let fcitx5 = fcitx5_running().then(|| fcitx5_profile().is_some_and(|t| t.lines().any(|l| l.trim() == "Name=kolom")));
     let ibus = gsettings_list("org.freedesktop.ibus.general", "preload-engines").map(|t| t.contains("'kolom'"));
     pick_state(fcitx5, ibus)
 }
@@ -210,5 +228,47 @@ mod tests {
         assert_eq!(pick_state(Some(false), None), "fcitx5-missing");
         assert_eq!(pick_state(None, Some(false)), "ibus-missing");
         assert_eq!(pick_state(None, None), "none");
+    }
+
+    #[test]
+    fn add_kolom_uses_ibus_when_fcitx5_is_not_running() {
+        let dir = tempfile::tempdir().unwrap();
+        fake(dir.path(), "gdbus", &[("NameHasOwner", "(false,)")], None);
+        fake(dir.path(), "gsettings", &[
+            ("get org.freedesktop.ibus.general preload-engines", "['xkb:us::eng']"),
+            ("set ", ""),
+        ], Some("input-sources"));
+        with_path(dir.path(), || add_kolom()).unwrap();
+        let log = std::fs::read_to_string(dir.path().join("log")).unwrap();
+        assert!(log.contains("set org.freedesktop.ibus.general preload-engines"), "{log}");
+        assert!(!log.contains("CurrentInputMethodGroup"), "{log}");
+    }
+
+    #[test]
+    fn add_kolom_uses_fcitx5_when_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        fake(dir.path(), "gdbus", &[
+            ("NameHasOwner", "(true,)"),
+            ("CurrentInputMethodGroup", "('Default',)"),
+            ("GetInputMethodGroupInfo", "('us', [('keyboard-us', '')])"),
+            ("SetInputMethodGroupInfo", "()"),
+        ], None);
+        with_path(dir.path(), || add_kolom()).unwrap();
+        let log = std::fs::read_to_string(dir.path().join("log")).unwrap();
+        assert!(log.contains("SetInputMethodGroupInfo"), "{log}");
+    }
+
+    #[test]
+    fn empty_ibus_lists_keep_a_keyboard_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        fake(dir.path(), "gsettings", &[
+            ("get org.freedesktop.ibus.general preload-engines", "@as []"),
+            ("get org.gnome.desktop.input-sources sources", "@a(ss) []"),
+            ("set ", ""),
+        ], None);
+        with_path(dir.path(), || add_to_ibus()).unwrap();
+        let log = std::fs::read_to_string(dir.path().join("log")).unwrap();
+        assert!(log.contains("preload-engines ['xkb:us::eng', 'kolom']"), "{log}");
+        assert!(log.contains("sources [('xkb', 'us'), ('ibus', 'kolom')]"), "{log}");
     }
 }
