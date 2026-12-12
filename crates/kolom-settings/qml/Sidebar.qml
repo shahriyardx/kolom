@@ -72,13 +72,6 @@ Rectangle {
                         font.weight: d.on ? Font.DemiBold : Font.Normal
                         Layout.fillWidth: true
                     }
-                    Text {
-                        text: d.modelData.bn
-                        visible: d.on
-                        color: Theme.accent
-                        font.family: Theme.bangla
-                        font.pointSize: Theme.pt(12)
-                    }
                 }
                 background: Rectangle {
                     radius: 8

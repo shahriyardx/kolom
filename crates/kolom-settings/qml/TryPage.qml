@@ -51,7 +51,7 @@ KPage {
                     id: word
                     anchors.centerIn: parent
                     text: parent.modelData
-                    color: parent.on ? Theme.onAccent : Theme.ink
+                    color: parent.on ? Theme.accentText : Theme.ink
                     font.family: Theme.bangla
                     font.pointSize: Theme.pt(17)
                 }

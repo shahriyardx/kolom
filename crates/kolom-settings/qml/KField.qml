@@ -7,7 +7,7 @@ TextField {
     color: Theme.ink
     placeholderTextColor: Theme.muted
     selectionColor: Theme.accent
-    selectedTextColor: Theme.onAccent
+    selectedTextColor: Theme.accentText
     font.family: Theme.sans
     font.pointSize: Theme.pt(14)
     leftPadding: 12
