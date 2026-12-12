@@ -164,7 +164,8 @@ impl Session {
                     self.view = Default::default();
                     return Some(used());
                 }
-                KeyKind::Char(c @ '1'..='9') if self.settings().list.number_keys => {
+                // Only inside the list: right after a word, a digit is a digit.
+                KeyKind::Char(c @ '1'..='9') if entered && self.settings().list.number_keys => {
                     let i = c as usize - '1' as usize;
                     if i < n {
                         return Some(self.type_next(i, true, m));
@@ -238,7 +239,8 @@ impl Session {
     }
 
     fn show_english(&mut self, text: String) {
-        self.view = crate::session::View::lonely_text(format!("\\{text}"));
+        // The preedit is what an app types on focus out: no `\` in it.
+        self.view = crate::session::View::lonely_text(text.clone(), format!("\\{text}"));
         self.english = Some(text);
     }
 
@@ -420,7 +422,8 @@ pub(crate) mod tests {
         typ(&mut s, "\\Hello");
         assert!(s.busy());
         assert!(s.view().lonely);
-        assert_eq!(s.view().preedit(), "\\Hello");
+        assert_eq!(s.view().preedit(), "Hello");
+        assert_eq!(s.view().aux, "\\Hello");
         assert_eq!(s.handle(KeyKind::Space, NONE), out("Hello", false));
         assert!(!s.busy());
         typ(&mut s, "\\ok");
@@ -440,7 +443,8 @@ pub(crate) mod tests {
         let (_d, mut s) = session_with("");
         typ(&mut s, "\\a");
         assert!(s.handle(KeyKind::Backspace, NONE).used);
-        assert_eq!(s.view().preedit(), "\\");
+        assert_eq!(s.view().preedit(), "");
+        assert_eq!(s.view().aux, "\\");
         assert!(s.handle(KeyKind::Backspace, NONE).used);
         assert!(!s.busy());
         assert_eq!(s.handle(KeyKind::Space, NONE), out("", false));
@@ -668,6 +672,7 @@ pub(crate) mod tests {
         typ(&mut s, "ami");
         s.handle(KeyKind::Space, NONE);
         let second = s.view().candidates[1].clone();
+        s.handle(KeyKind::Down, NONE);
         assert_eq!(s.handle(KeyKind::Char('2'), NONE), out(&format!("{second} "), true));
     }
 
@@ -678,5 +683,73 @@ pub(crate) mod tests {
         s.handle(KeyKind::Space, NONE);
         assert_eq!(s.finish(false), "");
         assert!(!s.busy());
+    }
+
+    fn learned(s: &Session, json: &str) {
+        std::fs::create_dir_all(&s.paths.data_dir).unwrap();
+        std::fs::write(s.paths.learned_file(), json).unwrap();
+    }
+
+    #[test]
+    fn short_list_keeps_the_remembered_word_highlighted() {
+        let (_d, mut s) = session_with("[list]\nsize = 3\n");
+        // riti's own spelling of বাড়ি: precomposed ড় (U+09DC).
+        let bari = "\u{09ac}\u{09be}\u{09dc}\u{09bf}";
+        learned(&s, &format!(r#"{{"bari":"{bari}"}}"#));
+        s.sync();
+        typ(&mut s, "bari");
+        assert_eq!(s.view().preedit(), bari, "{:?}", s.view().candidates);
+        assert!(s.view().candidates.len() <= 3);
+    }
+
+    #[test]
+    fn remembered_english_word_stays_highlighted() {
+        let (_d, mut s) = session_with("");
+        learned(&s, r#"{"proshno":"proshno"}"#);
+        s.sync();
+        typ(&mut s, "proshno");
+        assert_eq!(s.view().preedit(), "proshno", "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn digit_after_a_word_types_a_digit() {
+        let (_d, mut s) = session_with("[list]\nnumber_keys = true\n");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        assert!(s.view().next);
+        assert!(s.handle(KeyKind::Char('2'), NONE).used);
+        assert!(!s.view().next);
+        assert!(s.view().candidates.iter().any(|w| w == "২"), "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn digit_picks_once_inside_the_next_list() {
+        let (_d, mut s) = session_with("[list]\nnumber_keys = true\n");
+        typ(&mut s, "ami");
+        s.handle(KeyKind::Space, NONE);
+        let second = s.view().candidates[1].clone();
+        s.handle(KeyKind::Tab, NONE);
+        assert_eq!(s.handle(KeyKind::Char('2'), NONE), out(&format!("{second} "), true));
+    }
+
+    #[test]
+    fn ctrl_delete_forgets_only_this_input() {
+        let (_d, mut s) = session_with("");
+        learned(&s, r#"{"ami":"আমি","amee":"আমি"}"#);
+        s.sync();
+        typ(&mut s, "ami");
+        assert_eq!(s.view().preedit(), "আমি");
+        s.handle(KeyKind::Delete, CTRL);
+        let picks = crate::files::read_map(&s.paths.learned_file());
+        assert!(!picks.contains_key("ami"));
+        assert_eq!(picks.get("amee").map(String::as_str), Some("আমি"), "other inputs keep their pick");
+    }
+
+    #[test]
+    fn english_mode_preedit_has_no_backslash() {
+        let (_d, mut s) = session_with("");
+        typ(&mut s, "\\Hi");
+        assert_eq!(s.view().preedit(), "Hi");
+        assert!(s.view().aux.starts_with('\\'), "{:?}", s.view().aux);
     }
 }

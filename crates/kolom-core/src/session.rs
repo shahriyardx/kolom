@@ -67,8 +67,8 @@ const MIN_OWN_FREQUENCY: u8 = 100;
 
 impl View {
     /// A view with one word and no list.
-    pub(crate) fn lonely_text(text: String) -> View {
-        View { candidates: vec![text], selected: 0, aux: String::new(), lonely: true, riti_index: vec![None], next: false }
+    pub(crate) fn lonely_text(text: String, aux: String) -> View {
+        View { candidates: vec![text], selected: 0, aux, lonely: true, riti_index: vec![None], next: false }
     }
     /// The text shown in the app, underlined: the highlighted candidate.
     pub fn preedit(&self) -> &str {
@@ -277,9 +277,9 @@ impl Session {
         }
         let learned = self.paths.learned_file();
         let mut picks = crate::files::read_map(&learned);
-        let before = picks.len();
-        picks.retain(|_, v| *v != word);
-        if picks.len() != before {
+        // Only this input's pick: the same word may be the pick for others.
+        if picks.get(&self.typed) == Some(&word) {
+            picks.remove(&self.typed);
             let _ = crate::files::write_map(&learned, &picks);
         }
         // riti keeps its own copy of the picks: rebuild it, then retype.
@@ -436,21 +436,26 @@ impl Session {
             .map(|(w, i)| (self.localize(&w), i))
             .filter(|(w, _)| seen.insert(w.clone()))
             .unzip();
-        let previous = s.previously_selected_index();
-        let mut selected = riti_index.iter().position(|&i| i == Some(previous)).unwrap_or(0);
+        let previous = Some(s.previously_selected_index());
         let size = self.settings.list.size();
-        if selected >= size {
-            selected = 0;
-        }
-        // A short list loses words from the middle: the English word and
-        // emoji at the end stay.
+        // A short list loses words from the middle, last first. The first
+        // word, riti's remembered pick, and the English word and emoji at
+        // the end stay.
         if candidates.len() > size {
-            let tail = candidates.iter().rev().take_while(|w| **w == self.typed || is_emoji(w)).count().min(size - 1);
-            let cut = candidates.len() - size;
-            let from = candidates.len() - tail - cut;
-            candidates.drain(from..from + cut);
-            riti_index.drain(from..from + cut);
+            let tail = candidates.iter().rev().take_while(|w| **w == self.typed || is_emoji(w)).count();
+            let mut i = candidates.len() - tail;
+            while candidates.len() > size && i > 1 {
+                i -= 1;
+                if riti_index[i] != previous {
+                    candidates.remove(i);
+                    riti_index.remove(i);
+                }
+            }
+            // Still too long (a long tail): drop from the end.
+            candidates.truncate(size);
+            riti_index.truncate(size);
         }
+        let selected = riti_index.iter().position(|&i| i == previous).unwrap_or(0);
         let aux = if self.settings.list.show_typed { s.get_auxiliary_text().to_owned() } else { String::new() };
         self.view = View {
             candidates,
