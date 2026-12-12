@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Kolom
+GenericName=Bangla keyboard settings
+Comment=Choose how Kolom suggests and types Bangla
+Exec=kolom-settings
+Icon=kolom
+Categories=Settings;HardwareSettings;
+Keywords=bangla;bengali;keyboard;avro;phonetic;input;
+StartupWMClass=kolom-settings

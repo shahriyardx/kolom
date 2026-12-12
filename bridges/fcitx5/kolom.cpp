@@ -1,6 +1,9 @@
 // Kolom for fcitx5: sends keys to kolom-core and shows its suggestions.
 #include "kolom.h"
 
+#include <fcitx-config/configuration.h>
+#include <fcitx-config/option.h>
+
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/trackableobject.h>
 #include <fcitx/addonfactory.h>
@@ -27,6 +30,10 @@ std::string take(char *s) {
   kolom_string_free(s);
   return out;
 }
+
+FCITX_CONFIGURATION(KolomConfig,
+                    fcitx::ExternalOption settings{this, "KolomSettings", "Kolom settings",
+                                                   "kolom-settings"};);
 
 class KolomEngine;
 
@@ -81,6 +88,9 @@ public:
     return take(isPrivate ? kolom_commit_private(session_, index)
                           : kolom_commit(session_, index));
   }
+
+  // fcitx5's Configure button opens the Kolom settings app.
+  const fcitx::Configuration *getConfig() const override { return &config_; }
 
   void commitCandidate(fcitx::InputContext *ic, size_t index) {
     ic->commitString(commitText(ic, index));
@@ -156,6 +166,7 @@ private:
 
   fcitx::Instance *instance_;
   KolomSession *session_;
+  KolomConfig config_;
   fcitx::TrackableObjectReference<fcitx::InputContext> owner_;
 };
 

@@ -24,3 +24,7 @@ option(ENABLE_FCITX5 "Build the fcitx5 add-on" ON)
 if(ENABLE_FCITX5)
   add_subdirectory(bridges/fcitx5)
 endif()
+
+include(GNUInstallDirs)
+install(FILES data/kolom-settings.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+install(FILES data/kolom.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
