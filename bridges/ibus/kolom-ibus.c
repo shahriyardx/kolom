@@ -46,8 +46,11 @@ static void show(IBusEngine *engine) {
     for (size_t i = 0; i < count; i++) {
       gchar *word = take(kolom_candidate(session, i));
       ibus_lookup_table_append_candidate(k->table, ibus_text_new_from_string(word));
-      /* A space, not "": GNOME Shell shows 1-9 for an empty label. */
-      ibus_lookup_table_set_label(k->table, i, ibus_text_new_from_string(" "));
+      /* Labels only when number keys pick. A space, not "": GNOME Shell
+       * shows 1-9 for an empty label. */
+      gchar *label = kolom_number_keys(session) && i < 9 ? g_strdup_printf("%zu", i + 1) : g_strdup(" ");
+      ibus_lookup_table_set_label(k->table, i, ibus_text_new_from_string(label));
+      g_free(label);
       g_free(word);
     }
     ibus_lookup_table_set_orientation(k->table, kolom_horizontal(session) ? IBUS_ORIENTATION_HORIZONTAL

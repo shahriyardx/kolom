@@ -124,7 +124,12 @@ private:
       }
       auto list = std::make_unique<fcitx::CommonCandidateList>();
       list->setPageSize(static_cast<int>(count));
-      list->setLabels(std::vector<std::string>(count, ""));
+      // Labels only when number keys pick; otherwise digits type Bangla digits.
+      std::vector<std::string> labels(count, "");
+      if (kolom_number_keys(session_)) {
+        for (size_t i = 0; i < count && i < 9; i++) labels[i] = std::to_string(i + 1);
+      }
+      list->setLabels(labels);
       list->setLayoutHint(kolom_horizontal(session_)
                               ? fcitx::CandidateLayoutHint::Horizontal
                               : fcitx::CandidateLayoutHint::Vertical);

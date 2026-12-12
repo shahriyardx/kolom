@@ -126,6 +126,11 @@ fn mods(flags: u32) -> Mods {
 }
 
 #[no_mangle]
+pub extern "C" fn kolom_number_keys(s: *const Session) -> bool {
+    read(s, false, |s| s.settings().list.number_keys)
+}
+
+#[no_mangle]
 pub extern "C" fn kolom_handle(s: *mut Session, key: u32, ch: u32, flags: u32, commit: *mut *mut c_char) -> bool {
     let out = guard(s, Outcome::default(), |s| s.handle(key_kind(key, ch), mods(flags)));
     if !commit.is_null() {

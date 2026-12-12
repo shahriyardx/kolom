@@ -65,6 +65,8 @@ char *kolom_aux(const KolomSession *session);
 bool kolom_lonely(const KolomSession *session);
 
 bool kolom_horizontal(const KolomSession *session);
+/* True when 1-9 pick from the list: show "1".."9" labels. */
+bool kolom_number_keys(const KolomSession *session);
 
 void kolom_string_free(char *s);
 
