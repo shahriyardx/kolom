@@ -39,6 +39,10 @@ pub struct Session {
     pub(crate) english: Option<String>,
     /// The word typed before this one (for next-word order and suggestions).
     pub(crate) prev: Option<String>,
+    /// False when the data folder cannot be written: riti's learning would panic.
+    can_learn: bool,
+    /// Times riti's learning panicked anyway.
+    pub(crate) learn_failures: u32,
     // Last seen file stamps, to spot outside changes (Task 6).
     config_stamp: Stamp,
     learned_stamp: Stamp,
@@ -47,6 +51,14 @@ pub struct Session {
     stats_stamp: Stamp,
     // How many times the riti context was rebuilt. Tests read it.
     rebuilds: u64,
+}
+
+/// True when a file can be made in `dir` (made if missing).
+fn dir_writable(dir: &std::path::Path) -> bool {
+    let test = dir.join(".kolom-write-test");
+    let ok = std::fs::create_dir_all(dir).is_ok() && std::fs::write(&test, b"").is_ok();
+    let _ = std::fs::remove_file(&test);
+    ok
 }
 
 /// Kolom adds its own word to the list only from this frequency class up.
@@ -69,6 +81,7 @@ impl View {
 
 impl Session {
     pub fn new(paths: Paths) -> Session {
+        let can_learn = dir_writable(&paths.data_dir);
         let _ = std::fs::create_dir_all(&paths.data_dir);
         let mut status = Status::read(&paths.status_file());
         let settings = match settings::load(&paths.config_file) {
@@ -102,6 +115,8 @@ impl Session {
             typed: String::new(),
             english: None,
             prev: None,
+            can_learn,
+            learn_failures: 0,
             rebuilds: 0,
         }
     }
@@ -192,6 +207,16 @@ impl Session {
             self.typed.clear();
             return text;
         }
+        if !self.can_learn {
+            // A read-only data folder: riti would panic. Say so once.
+            self.ctx.finish_input_session();
+            if self.status.engine_error.is_none() {
+                self.note_engine_error("Kolom cannot save learned words: the data folder is read-only.".into());
+            }
+            self.view = View::default();
+            self.typed.clear();
+            return text;
+        }
         let ctx = &self.ctx;
         let Some(riti_index) = riti_index else {
             // Kolom's own word: riti has nothing to learn.
@@ -202,6 +227,7 @@ impl Session {
             return text;
         };
         if catch_unwind(AssertUnwindSafe(|| ctx.candidate_committed(riti_index))).is_err() {
+            self.learn_failures += 1;
             self.ctx.finish_input_session();
             self.note_engine_error("Could not save learned words.".into());
         }
@@ -224,6 +250,11 @@ impl Session {
         }
         let n = words.len();
         self.view = View { candidates: words, selected: n, aux: String::new(), lonely: false, riti_index: vec![None; n], next: true };
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sync_now_for_tests(&mut self) {
+        self.can_learn = dir_writable(&self.paths.data_dir);
     }
 
     /// Count a typed word in the stats file (only when learning).
@@ -324,6 +355,7 @@ impl Session {
             let config = self.settings.riti_config(&self.paths.data_dir);
             self.ctx = RitiContext::new_with_config(&config);
             self.rebuilds += 1;
+            self.can_learn = dir_writable(&self.paths.data_dir);
         }
     }
 
@@ -788,5 +820,21 @@ pub(crate) mod tests {
         assert!(!s.paths.learned_file().exists(), "nothing saved");
         type_word(&mut s, "proshno");
         assert_eq!(s.view().selected, 0, "nothing learned in memory either");
+    }
+
+    #[test]
+    fn read_only_data_dir_notes_one_error_and_does_not_call_riti() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_d, mut s) = session_with("");
+        let data = s.paths.data_dir.clone();
+        std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o555)).unwrap();
+        s.sync_now_for_tests();
+        for _ in 0..3 {
+            type_word(&mut s, "proshno");
+            assert_eq!(s.commit(2), "পরশন");
+        }
+        assert!(s.status().engine_error.is_some());
+        assert_eq!(s.learn_failures, 0, "riti's learning was not even tried");
+        std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 }

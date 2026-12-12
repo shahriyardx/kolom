@@ -16,6 +16,7 @@ fn is_pictograph(c: char) -> bool {
         c as u32,
         0x1F000..=0x1FAFF
             | 0x2600..=0x27BF
+            | 0x25AA..=0x25FE
             | 0x2300..=0x23FF
             | 0x2B00..=0x2BFF
             | 0x2190..=0x21FF
@@ -57,5 +58,12 @@ mod tests {
         ] {
             assert!(!is_emoji(s), "{s:?}");
         }
+    }
+
+    #[test]
+    fn small_squares_are_emoji() {
+        assert!(is_emoji("◽"));
+        assert!(is_emoji("◾"));
+        assert!(!is_emoji("ক"));
     }
 }

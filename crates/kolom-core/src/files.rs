@@ -8,6 +8,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Write a file so a reader never sees half of it: write a temp file in the
 /// same folder, then rename it over the old one.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    // A symlinked file (dotfiles) stays a link: write to what it points at.
+    let target;
+    let path = if fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+        target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        target.as_path()
+    } else {
+        path
+    };
     let dir = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -105,5 +113,18 @@ mod tests {
             assert!(moved.file_name().unwrap().to_string_lossy().starts_with("autocorrect.json.broken-"));
             assert_eq!(fs::read_to_string(&moved).unwrap(), text);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writing_through_a_symlink_keeps_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.toml");
+        let link = dir.path().join("config.toml");
+        fs::write(&real, "old").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_atomic(&link, b"new").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "new");
     }
 }
