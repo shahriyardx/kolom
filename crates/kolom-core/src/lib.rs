@@ -11,6 +11,7 @@ pub mod session;
 pub mod settings;
 pub mod stats;
 pub mod status;
+pub mod words;
 
 pub use handle::{KeyKind, Mods, Outcome};
 pub use paths::Paths;

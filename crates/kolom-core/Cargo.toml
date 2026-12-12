@@ -8,6 +8,7 @@ license.workspace = true
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
+fst = "0.4.7"
 dirs = "7.0.0"
 riti = { git = "https://github.com/OpenBangla/riti", rev = "ee301496a381696d56622cf9c7e0cb469a4e2610" }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -16,3 +17,7 @@ toml = "1.2.3"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[build-dependencies]
+flate2 = "1.1.11"
+fst = "0.4.7"
