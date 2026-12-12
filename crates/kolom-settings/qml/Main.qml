@@ -16,6 +16,8 @@ ApplicationWindow {
     readonly property var info: JSON.parse(Backend.state)
     readonly property var pages: [
         { id: "general", title: "General", bn: "সাধারণ" },
+        { id: "typing", title: "Typing", bn: "লেখা" },
+        { id: "suggestions", title: "Suggestions", bn: "পরামর্শ" },
         { id: "autocorrect", title: "Autocorrect", bn: "স্বয়ংশুদ্ধি" },
         { id: "learned", title: "Learned words", bn: "শেখা শব্দ" },
         { id: "try", title: "Try it", bn: "লিখে দেখুন" },
@@ -45,10 +47,12 @@ ApplicationWindow {
             Layout.fillHeight: true
             currentIndex: win.page
             GeneralPage { info: win.info; bn: win.pages[0].bn }
-            WordsPage { kind: "autocorrect"; bn: win.pages[1].bn }
-            WordsPage { kind: "learned"; bn: win.pages[2].bn }
-            TryPage { bn: win.pages[3].bn }
-            AboutPage { info: win.info; bn: win.pages[4].bn }
+            TypingPage { info: win.info; bn: win.pages[1].bn }
+            SuggestionsPage { info: win.info; bn: win.pages[2].bn }
+            WordsPage { kind: "autocorrect"; bn: win.pages[3].bn }
+            WordsPage { kind: "learned"; bn: win.pages[4].bn }
+            TryPage { bn: win.pages[5].bn }
+            AboutPage { info: win.info; bn: win.pages[6].bn }
         }
     }
     }
