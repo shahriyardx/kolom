@@ -69,12 +69,19 @@ pub fn load(path: &Path) -> Result<Settings, String> {
 }
 
 impl Settings {
-    /// riti's config for these settings. `data_dir` must exist, or riti keeps
-    /// its own default user dir (OpenBangla's).
+    /// riti's config for these settings. Creates `data_dir` if it is missing
+    /// (for example after the user deleted it).
     pub fn riti_config(&self, data_dir: &Path) -> Config {
         let mut c = Config::default();
         c.set_layout_file_path("avro_phonetic");
-        c.set_user_dir(&data_dir.to_string_lossy());
+        let _ = std::fs::create_dir_all(data_dir);
+        if !c.set_user_dir(&data_dir.to_string_lossy()) {
+            // riti would keep its default user dir, OpenBangla's, and overwrite
+            // that user's learned words. Point it at a folder where no file can
+            // be created instead: learning then fails, and Session::commit
+            // catches that and keeps typing.
+            c.set_user_dir("/proc");
+        }
         c.set_phonetic_suggestion(self.suggestions.show_list);
         c.set_suggestion_include_english(self.suggestions.include_english);
         c.set_smart_quote(self.typing.smart_quotes);
@@ -136,5 +143,21 @@ mod tests {
         assert!(!c.get_phonetic_suggestion());
         assert!(!c.get_suggestion_include_english());
         assert!(!c.get_smart_quote());
+    }
+    #[test]
+    fn riti_config_creates_a_missing_data_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("gone/data");
+        let c = Settings::default().riti_config(&data);
+        assert!(data.is_dir());
+        assert_eq!(c.get_user_phonetic_selection_data(), data.join("phonetic-candidate-selection.json"));
+    }
+
+    #[test]
+    fn riti_config_never_falls_back_to_openbangla() {
+        // A data dir that cannot be created (its parent is a file).
+        let c = Settings::default().riti_config(std::path::Path::new("/dev/null/kolom"));
+        let learned = c.get_user_phonetic_selection_data();
+        assert!(!learned.to_string_lossy().contains("openbangla"), "{}", learned.display());
     }
 }

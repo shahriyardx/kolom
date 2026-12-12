@@ -488,4 +488,16 @@ mod tests {
         type_word(&mut s, "ami");
         assert_eq!(s.commit(0), "আমি");
     }
+    #[test]
+    fn deleted_data_dir_is_recreated_for_learning() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "proshno");
+        s.commit(2);
+        std::fs::remove_dir_all(&s.paths.data_dir).unwrap();
+        type_word(&mut s, "proshno");
+        assert_eq!(s.view().selected, 0, "learned pick went with the folder");
+        assert_eq!(s.commit(2), "পরশন");
+        let learned = std::fs::read_to_string(s.paths.learned_file()).unwrap();
+        assert!(learned.contains("পরশন"), "{learned}");
+    }
 }
