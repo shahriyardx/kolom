@@ -123,6 +123,45 @@ pub fn ime_state() -> &'static str {
     }
 }
 
+use kolom_core::Session;
+
+/// What the Try it box shows.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Preview {
+    /// The whole input in Bangla; the last, unfinished word uses its selected candidate.
+    pub text: String,
+    /// Candidates for the unfinished word (empty after a space).
+    pub candidates: Vec<String>,
+    pub selected: usize,
+}
+
+/// Type `input` into a fresh session with the user's settings and files.
+/// Words end without learning, so the Try it box never changes learned words.
+pub fn preview(paths: &Paths, input: &str) -> Preview {
+    let mut s = Session::new(paths.clone());
+    let mut text = String::new();
+    for c in input.chars() {
+        if s.key(c, s.view().selected) {
+            continue;
+        }
+        if s.in_session() {
+            text.push_str(&s.commit_private(s.view().selected));
+        }
+        text.push(c);
+    }
+    if !s.in_session() {
+        return Preview { text, ..Preview::default() };
+    }
+    let view = s.view().clone();
+    text.push_str(view.candidates.get(view.selected).map(String::as_str).unwrap_or(""));
+    Preview { text, candidates: view.candidates, selected: view.selected }
+}
+
+/// `input` in Bangla, as Kolom would type it (used to show autocorrect results).
+pub fn convert(paths: &Paths, input: &str) -> String {
+    preview(paths, input).text
+}
+
 /// Filled in by Task 3.
 pub fn import_offer(_paths: &Paths, _openbangla: Option<&Path>) -> bool {
     false
@@ -228,5 +267,55 @@ mod tests {
         assert!(!fcitx5_has_kolom("[Groups/0/Items/1]\nName=openbangla\n"));
         assert!(ibus_has_kolom("['xkb:us::eng', 'kolom']\n"));
         assert!(!ibus_has_kolom("@as []\n"));
+    }
+    #[test]
+    fn preview_converts_words_and_lists_the_last_one() {
+        let (_d, p) = root();
+        let r = preview(&p, "ami tu");
+        assert!(r.text.starts_with("আমি "), "{}", r.text);
+        assert!(!r.candidates.is_empty());
+        assert_eq!(r.text, format!("আমি {}", r.candidates[r.selected]));
+        let done = preview(&p, "ami tumi ");
+        assert_eq!(done.text, "আমি তুমি ");
+        assert!(done.candidates.is_empty());
+    }
+
+    #[test]
+    fn preview_uses_the_settings() {
+        let (_d, p) = root();
+        assert!(!preview(&p, "manush").candidates.iter().any(|c| c.contains('👨')));
+        set_setting(&p, "suggestions.emoji", true).unwrap();
+        assert!(preview(&p, "manush").candidates.iter().any(|c| c.contains('👨')));
+    }
+
+    #[test]
+    fn preview_keeps_unknown_characters() {
+        let (_d, p) = root();
+        let r = preview(&p, "আমি  😀\tami");
+        assert!(r.text.starts_with("আমি  😀\t"), "{}", r.text);
+        assert!(r.text.ends_with("আমি"), "{}", r.text);
+        assert_eq!(preview(&p, "").text, "");
+        let _ = preview(&p, "``..,,!!??");
+    }
+
+    #[test]
+    fn preview_never_writes_learned_words() {
+        let (_d, p) = root();
+        fs::create_dir_all(&p.data_dir).unwrap();
+        fs::write(p.learned_file(), r#"{"proshno":"পরশন"}"#).unwrap();
+        let before = fs::read(p.learned_file()).unwrap();
+        let r = preview(&p, "proshno ami ");
+        assert!(r.text.starts_with("পরশন "), "uses the learned pick: {}", r.text);
+        assert_eq!(fs::read(p.learned_file()).unwrap(), before);
+        let fresh = root();
+        preview(&fresh.1, "proshno ami ");
+        assert!(!fresh.1.learned_file().exists());
+    }
+
+    #[test]
+    fn convert_gives_the_bangla_text() {
+        let (_d, p) = root();
+        assert_eq!(convert(&p, "bangladesh"), "বাংলাদেশ");
+        assert_eq!(convert(&p, "বাংলা"), "বাংলা");
     }
 }

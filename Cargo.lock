@@ -436,6 +436,7 @@ dependencies = [
  "cxx-qt-lib",
  "dirs",
  "kolom-core",
+ "serde",
  "serde_json",
  "tempfile",
  "toml_edit",
