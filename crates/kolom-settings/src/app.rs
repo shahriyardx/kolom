@@ -117,6 +117,52 @@ pub fn dismiss_problems(paths: &Paths) {
 }
 
 /// Everything QML shows, as one JSON object.
+/// The settings app's own preferences, in ~/.config/kolom/app.toml.
+/// The engine never reads this file.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct AppPrefs {
+    /// "system", "light" or "dark".
+    pub theme: String,
+    pub check_updates: bool,
+    /// Unix seconds of the last update check.
+    pub last_check: u64,
+    /// The newest version seen, like "0.2.0" ("" = none).
+    pub latest: String,
+    /// The first-run welcome was dismissed.
+    pub welcomed: bool,
+}
+
+impl Default for AppPrefs {
+    fn default() -> Self {
+        AppPrefs { theme: "system".into(), check_updates: true, last_check: 0, latest: String::new(), welcomed: false }
+    }
+}
+
+pub fn app_file(paths: &Paths) -> PathBuf {
+    paths.config_file.with_file_name("app.toml")
+}
+
+/// Missing or broken: the defaults (a broken file is left alone until a change).
+pub fn read_prefs(paths: &Paths) -> AppPrefs {
+    fs::read_to_string(app_file(paths)).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn set_pref(paths: &Paths, key: &str, value: &str) -> Result<(), String> {
+    let mut p = read_prefs(paths);
+    let flag = || value.parse::<bool>().map_err(|_| format!("{key} is true or false"));
+    match key {
+        "theme" if ["system", "light", "dark"].contains(&value) => p.theme = value.into(),
+        "check_updates" => p.check_updates = flag()?,
+        "welcomed" => p.welcomed = flag()?,
+        "last_check" => p.last_check = value.parse().map_err(|_| "last_check is a number".to_string())?,
+        "latest" => p.latest = value.into(),
+        _ => return Err(format!("Unknown preference: {key}={value}")),
+    }
+    let text = toml::to_string(&p).map_err(|e| e.to_string())?;
+    write_atomic(&app_file(paths), text.as_bytes()).map_err(|e| e.to_string())
+}
+
 pub fn state_json(paths: &Paths, openbangla: Option<&Path>) -> String {
     let (settings, settings_error) = match settings::load(&paths.config_file) {
         Ok(s) => (s, String::new()),
@@ -137,6 +183,7 @@ pub fn state_json(paths: &Paths, openbangla: Option<&Path>) -> String {
         "ime": if std::env::var_os("KOLOM_ROOT").is_some() { "test" } else { ime_state() },
         "import_offer": import_offer(paths, openbangla),
         "version": env!("CARGO_PKG_VERSION"),
+        "app": read_prefs(paths),
     })
     .to_string()
 }
@@ -595,5 +642,35 @@ mod tests {
         assert!(set_number(&p, "list.size", 12).is_err());
         assert!(set_number(&p, "list.size", 2).is_err());
         assert!(set_number(&p, "typing.dari", 1).is_err(), "only list.size is a number");
+    }
+    #[test]
+    fn prefs_default_and_round_trip() {
+        let (_d, p) = root();
+        assert_eq!(read_prefs(&p).theme, "system");
+        assert!(read_prefs(&p).check_updates);
+        set_pref(&p, "theme", "dark").unwrap();
+        set_pref(&p, "welcomed", "true").unwrap();
+        let prefs = read_prefs(&p);
+        assert_eq!(prefs.theme, "dark");
+        assert!(prefs.welcomed);
+        assert!(set_pref(&p, "theme", "purple").is_err());
+        assert!(set_pref(&p, "nope", "1").is_err());
+    }
+
+    #[test]
+    fn broken_app_toml_reads_as_defaults_and_is_kept() {
+        let (_d, p) = root();
+        std::fs::create_dir_all(app_file(&p).parent().unwrap()).unwrap();
+        std::fs::write(app_file(&p), "theme = = =").unwrap();
+        assert_eq!(read_prefs(&p).theme, "system");
+        let _ = state_json(&p, None);
+        assert_eq!(std::fs::read_to_string(app_file(&p)).unwrap(), "theme = = =");
+    }
+
+    #[test]
+    fn state_has_app_prefs() {
+        let (_d, p) = root();
+        let v: serde_json::Value = serde_json::from_str(&state_json(&p, None)).unwrap();
+        assert_eq!(v["app"]["theme"], "system");
     }
 }

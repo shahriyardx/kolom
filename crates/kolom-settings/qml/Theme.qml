@@ -5,8 +5,12 @@ import app.kolom
 // Colours and type. Ink on cool paper; Bangladesh green for actions; the red
 // sun only in the logo. Dark mode is ink-night with the same roles.
 QtObject {
+    // $KOLOM_THEME (screenshots) wins, then the app's own choice, then the desktop's.
+    readonly property string pref: JSON.parse(Backend.state).app.theme
     readonly property bool dark: Backend.theme !== "" ? Backend.theme === "dark"
-                                                     : Qt.styleHints.colorScheme === Qt.ColorScheme.Dark
+                               : pref === "light" ? false
+                               : pref === "dark" ? true
+                               : Qt.styleHints.colorScheme === Qt.ColorScheme.Dark
     readonly property color bg: dark ? "#10141f" : "#f3f5f8"
     readonly property color side: dark ? "#0c101a" : "#e8ecf2"
     readonly property color card: dark ? "#171d2b" : "#ffffff"
