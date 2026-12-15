@@ -1,5 +1,5 @@
 //! Kolom's order for the suggestion list (spec §3.2).
-use crate::words::{follows, frequency};
+use crate::words::{follows, frequency, norm};
 use crate::Stats;
 
 /// One candidate: its text, its index in riti's list (None: Kolom's own),
@@ -72,6 +72,39 @@ pub fn order(mut list: Vec<Cand>, typed: &str, prev: Option<&str>, stats: &Stats
     out.append(&mut middle);
     out.append(&mut tail);
     out
+}
+
+/// Put an English word's Bangla spelling and meanings into the ordered list:
+/// first when the spelling is more common in Bangla text than the list's
+/// first word (love: লাভ beats লভে), otherwise right after it (man: মান,
+/// ম্যান). A word already in the list moves there with its riti index, so
+/// picking it still teaches riti. The list's first word stays first even
+/// when it is also an English word (table: টেবিল). Returns the English
+/// words now in the list.
+pub fn add_english(list: &mut Vec<Cand>, e: &crate::english::Entry) -> Vec<String> {
+    let first = list.first().map(|c| norm(&c.word));
+    let mut words: Vec<&str> = Vec::new();
+    for w in std::iter::once(e.spelling).chain(e.meanings.iter().copied()) {
+        if Some(norm(w)) != first && !words.iter().any(|x| norm(x) == norm(w)) {
+            words.push(w);
+        }
+    }
+    let new: Vec<Cand> = words
+        .iter()
+        .map(|w| match list.iter().position(|c| norm(&c.word) == norm(w)) {
+            Some(i) => list.remove(i),
+            None => Cand { word: w.to_string(), riti: None, closeness: 1.0 },
+        })
+        .collect();
+    let spelling_first = first.as_deref() == Some(norm(e.spelling).as_str());
+    let wins = !spelling_first && frequency(e.spelling) > list.first().map_or(0, |c| frequency(&c.word));
+    let at = if wins { 0 } else { list.len().min(1) };
+    let mut added: Vec<String> = new.iter().map(|c| c.word.clone()).collect();
+    if spelling_first {
+        added.push(e.spelling.to_string());
+    }
+    list.splice(at..at, new);
+    added
 }
 
 #[cfg(test)]

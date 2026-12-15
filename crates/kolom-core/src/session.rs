@@ -423,7 +423,11 @@ impl Session {
                 extra(&v, 0.56, &mut cands);
             }
         }
-        let cands = rank::order(cands, &typed, self.prev.as_deref(), &self.stats);
+        let mut cands = rank::order(cands, &typed, self.prev.as_deref(), &self.stats);
+        let english = match crate::english::lookup(&typed) {
+            Some(e) if self.settings.suggestions.english => rank::add_english(&mut cands, e),
+            _ => Vec::new(),
+        };
         let (candidates, riti_index): (Vec<String>, Vec<Option<usize>>) =
             cands.into_iter().map(|c| (c.word, c.riti)).unzip();
 
@@ -439,14 +443,14 @@ impl Session {
         let previous = Some(s.previously_selected_index());
         let size = self.settings.list.size();
         // A short list loses words from the middle, last first. The first
-        // word, riti's remembered pick, and the English word and emoji at
-        // the end stay.
+        // word, riti's remembered pick, the English words, and the English
+        // word and emoji at the end stay.
         if candidates.len() > size {
             let tail = candidates.iter().rev().take_while(|w| **w == self.typed || is_emoji(w)).count();
             let mut i = candidates.len() - tail;
             while candidates.len() > size && i > 1 {
                 i -= 1;
-                if riti_index[i] != previous {
+                if riti_index[i] != previous && !english.contains(&candidates[i]) {
                     candidates.remove(i);
                     riti_index.remove(i);
                 }
@@ -497,6 +501,67 @@ pub(crate) mod tests {
         let (_d, mut s) = session_with("[typing]\nenglish_digits = true\n");
         type_word(&mut s, "2025");
         assert_eq!(first(&s), "2025");
+    }
+
+    fn list_for(config: &str, typed: &str) -> Vec<String> {
+        let (_d, mut s) = session_with(config);
+        type_word(&mut s, typed);
+        s.view().candidates.clone()
+    }
+
+    #[test]
+    fn english_word_gives_its_bangla_spelling_and_meaning_first() {
+        let c = list_for("", "love");
+        assert_eq!(c[..2], ["লাভ", "ভালোবাসা"], "{c:?}");
+        assert_eq!(list_for("", "Organization")[0], "অর্গানাইজেশন");
+    }
+
+    #[test]
+    fn a_more_common_bangla_word_stays_first() {
+        // মান (162) is more common in Bangla text than ম্যান (151); riti lists
+        // ম্যান 6th, and it moves up to 2nd.
+        let c = list_for("", "man");
+        assert_eq!(c[..2], ["মান", "ম্যান"], "{c:?}");
+    }
+
+    #[test]
+    fn avro_capitals_and_plain_bangla_get_no_english() {
+        // riti lists টু for tO itself: the list must be the same with English off.
+        let off = "[suggestions]\nenglish = false\n";
+        assert_eq!(list_for("", "tO"), list_for(off, "tO"));
+        assert_eq!(list_for("", "ami")[0], "আমি");
+    }
+
+    #[test]
+    fn english_word_already_first_shows_once() {
+        let c = list_for("", "table");
+        assert_eq!(c[0], "টেবিল", "{c:?}");
+        assert_eq!(c.iter().filter(|w| *w == "টেবিল").count(), 1, "{c:?}");
+    }
+
+    #[test]
+    fn english_words_survive_emoji_and_a_short_list() {
+        let c = list_for("[suggestions]\nemoji = true\n", "love");
+        assert_eq!(c[..2], ["লাভ", "ভালোবাসা"], "{c:?}");
+        let c = list_for("[list]\nsize = 3\n", "love");
+        assert_eq!(c[..2], ["লাভ", "ভালোবাসা"], "{c:?}");
+    }
+
+    #[test]
+    fn english_switch_off_gives_avro_only() {
+        let c = list_for("[suggestions]\nenglish = false\n", "love");
+        assert_eq!(c[0], "লভে", "{c:?}");
+        assert!(!c.iter().any(|w| w == "লাভ"), "{c:?}");
+    }
+
+    #[test]
+    fn remembered_pick_stays_highlighted_with_english() {
+        let (_d, mut s) = session_with("");
+        std::fs::create_dir_all(&s.paths.data_dir).unwrap();
+        std::fs::write(s.paths.learned_file(), r#"{"love":"লোভে"}"#).unwrap();
+        s.sync();
+        type_word(&mut s, "love");
+        assert_eq!(s.view().preedit(), "লোভে", "{:?}", s.view().candidates);
     }
 
     #[test]

@@ -26,11 +26,13 @@ pub struct Suggestions {
     pub next_word: bool,
     /// Also match near spellings (o/a, i/ee, u/oo, double letters).
     pub near_spellings: bool,
+    /// An English word also gives its Bangla spelling and meaning: love → লাভ, ভালোবাসা.
+    pub english: bool,
 }
 
 impl Default for Suggestions {
     fn default() -> Self {
-        Suggestions { emoji: false, include_english: true, show_list: true, next_word: true, near_spellings: true }
+        Suggestions { emoji: false, include_english: true, show_list: true, next_word: true, near_spellings: true, english: true }
     }
 }
 
@@ -129,6 +131,7 @@ mod tests {
         let s = Settings::default();
         assert!(!s.typing.english_digits && s.typing.dari && s.typing.taka && s.typing.learn);
         assert!(s.suggestions.next_word && s.suggestions.near_spellings);
+        assert!(s.suggestions.english);
         assert_eq!(s.list.size, 9);
         assert!(!s.list.number_keys && s.list.show_typed);
     }
