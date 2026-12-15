@@ -78,7 +78,12 @@ impl Session {
                         return Outcome { commit, used: true };
                     }
                     KeyKind::Space if m.shift => return Outcome { commit: self.drop_word(), used: false },
-                    KeyKind::Char(c @ '1'..='9') if self.settings().list.number_keys && self.has_list() => {
+                    // Inside a number (no letters typed), a digit is a digit.
+                    KeyKind::Char(c @ '1'..='9')
+                        if self.settings().list.number_keys
+                            && self.has_list()
+                            && self.typed.chars().any(|c| c.is_ascii_alphabetic()) =>
+                    {
                         let i = c as usize - '1' as usize;
                         if i < self.view.candidates.len() {
                             return Outcome { commit: self.pick(i, m.private), used: true };
@@ -464,6 +469,15 @@ pub(crate) mod tests {
         let (_d, mut s) = session_with("[list]\nnumber_keys = true\n");
         typ(&mut s, "proshno");
         assert_eq!(s.handle(KeyKind::Char('3'), NONE), out("পরশন", true));
+    }
+
+    #[test]
+    fn number_keys_type_digits_inside_a_number() {
+        let (_d, mut s) = session_with("[list]\nnumber_keys = true\n");
+        for c in "330".chars() {
+            assert!(s.handle(KeyKind::Char(c), NONE).used);
+        }
+        assert_eq!(s.view().preedit(), "৩৩০", "{:?}", s.view().candidates);
     }
 
     #[test]

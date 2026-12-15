@@ -52,9 +52,17 @@ fn score(c: &Cand, prev: Option<&str>, stats: &Stats) -> f32 {
     40.0 * c.closeness + 25.0 * stats.picked(&c.word) + 20.0 * common + 15.0 * next
 }
 
-/// riti's first word stays first (an autocorrect hit or riti's best);
+/// riti's first word stays first (an autocorrect hit or riti's best), but a
+/// typed number puts the Bangla number first (riti puts ৩ after তিন);
 /// emoji and the English word stay last; the rest go by score.
-pub fn order(list: Vec<Cand>, typed: &str, prev: Option<&str>, stats: &Stats) -> Vec<Cand> {
+pub fn order(mut list: Vec<Cand>, typed: &str, prev: Option<&str>, stats: &Stats) -> Vec<Cand> {
+    if typed.bytes().all(|b| b.is_ascii_digit()) {
+        let number: String = typed.chars().map(|c| char::from_u32('০' as u32 + (c as u32 - '0' as u32)).unwrap()).collect();
+        if let Some(i) = list.iter().position(|c| c.word == number) {
+            let c = list.remove(i);
+            list.insert(0, c);
+        }
+    }
     let mut list = list.into_iter();
     let Some(first) = list.next() else { return Vec::new() };
     let (mut tail, mut middle): (Vec<Cand>, Vec<Cand>) =

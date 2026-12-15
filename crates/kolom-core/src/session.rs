@@ -500,6 +500,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_number_comes_before_its_word() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "0");
+        assert_eq!(first(&s), "০", "{:?}", s.view().candidates);
+        let (_d, mut s) = session_with("[suggestions]\nemoji = true\n");
+        type_word(&mut s, "3");
+        assert_eq!(first(&s), "৩", "{:?}", s.view().candidates);
+        let (_d, mut s) = session_with("[typing]\nenglish_digits = true\n");
+        type_word(&mut s, "0");
+        assert_eq!(first(&s), "0", "{:?}", s.view().candidates);
+    }
+
+    #[test]
     fn full_stop_is_dari_unless_turned_off() {
         let (_d, mut s) = session_with("");
         type_word(&mut s, "ami.");
