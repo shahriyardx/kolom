@@ -2,6 +2,7 @@
 
 mod avro;
 pub mod emoji;
+pub mod english;
 pub mod ffi;
 pub mod files;
 mod handle;

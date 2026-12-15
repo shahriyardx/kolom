@@ -47,4 +47,7 @@ fn main() {
         b.insert(k, v).unwrap();
     }
     std::fs::write(out.join("pairs.fst"), b.into_inner().unwrap()).unwrap();
+
+    let english = lines(&data.join("english.tsv.gz")).join("\n");
+    std::fs::write(out.join("english.tsv"), english).unwrap();
 }
