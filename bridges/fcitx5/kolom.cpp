@@ -125,9 +125,10 @@ private:
       auto list = std::make_unique<fcitx::CommonCandidateList>();
       list->setPageSize(static_cast<int>(count));
       // Labels only when number keys pick; otherwise digits type Bangla digits.
+      // The space keeps "1" off the word: fcitx5 draws them touching.
       std::vector<std::string> labels(count, "");
       if (kolom_number_keys(session_)) {
-        for (size_t i = 0; i < count && i < 9; i++) labels[i] = std::to_string(i + 1);
+        for (size_t i = 0; i < count && i < 9; i++) labels[i] = std::to_string(i + 1) + " ";
       }
       list->setLabels(labels);
       list->setLayoutHint(kolom_horizontal(session_)
