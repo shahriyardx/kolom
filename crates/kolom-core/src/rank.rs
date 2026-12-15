@@ -74,35 +74,28 @@ pub fn order(mut list: Vec<Cand>, typed: &str, prev: Option<&str>, stats: &Stats
     out
 }
 
-/// Put an English word's Bangla spelling and meanings into the ordered list:
-/// first when the spelling is more common in Bangla text than the list's
-/// first word (love: লাভ beats লভে), otherwise right after it (man: মান,
-/// ম্যান). A word already in the list moves there with its riti index, so
-/// picking it still teaches riti. The list's first word stays first even
-/// when it is also an English word (table: টেবিল). Returns the English
-/// words now in the list.
-pub fn add_english(list: &mut Vec<Cand>, e: &crate::english::Entry) -> Vec<String> {
+/// Put an English word's Bangla words (spelling first, then meanings) into
+/// the ordered list: at the front when `front`, otherwise right after the
+/// first word. A word already in the list moves there with its riti index,
+/// so picking it still teaches riti. The list's first word stays first even
+/// when it is one of the words (table: টেবিল). At most `max` words are added.
+/// Returns the English words now in the list.
+pub fn add_english(list: &mut Vec<Cand>, words: &[String], front: bool, max: usize) -> Vec<String> {
     let first = list.first().map(|c| norm(&c.word));
-    let mut words: Vec<&str> = Vec::new();
-    for w in std::iter::once(e.spelling).chain(e.meanings.iter().copied()) {
-        if Some(norm(w)) != first && !words.iter().any(|x| norm(x) == norm(w)) {
-            words.push(w);
+    let mut added: Vec<String> = Vec::new();
+    let mut new: Vec<Cand> = Vec::new();
+    for w in words {
+        if Some(norm(w)) == first {
+            added.push(w.clone());
+        } else if new.len() < max && !new.iter().any(|c| norm(&c.word) == norm(w)) {
+            new.push(match list.iter().position(|c| norm(&c.word) == norm(w)) {
+                Some(i) => list.remove(i),
+                None => Cand { word: w.clone(), riti: None, closeness: 1.0 },
+            });
         }
     }
-    let new: Vec<Cand> = words
-        .iter()
-        .map(|w| match list.iter().position(|c| norm(&c.word) == norm(w)) {
-            Some(i) => list.remove(i),
-            None => Cand { word: w.to_string(), riti: None, closeness: 1.0 },
-        })
-        .collect();
-    let spelling_first = first.as_deref() == Some(norm(e.spelling).as_str());
-    let wins = !spelling_first && frequency(e.spelling) > list.first().map_or(0, |c| frequency(&c.word));
-    let at = if wins { 0 } else { list.len().min(1) };
-    let mut added: Vec<String> = new.iter().map(|c| c.word.clone()).collect();
-    if spelling_first {
-        added.push(e.spelling.to_string());
-    }
+    let at = if front { 0 } else { list.len().min(1) };
+    added.extend(new.iter().map(|c| c.word.clone()));
     list.splice(at..at, new);
     added
 }

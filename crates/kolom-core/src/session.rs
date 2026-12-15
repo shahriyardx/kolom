@@ -424,10 +424,38 @@ impl Session {
             }
         }
         let mut cands = rank::order(cands, &typed, self.prev.as_deref(), &self.stats);
-        let english = match crate::english::lookup(&typed) {
-            Some(e) if self.settings.suggestions.english => rank::add_english(&mut cands, e),
-            _ => Vec::new(),
-        };
+        let riti_first = cands.first().map(|c| self.localize(&c.word));
+        let (pre, word, post) = split_punctuation(&typed);
+        let mut english: Vec<String> = Vec::new();
+        let mut english_first = false;
+        if let Some(e) = crate::english::lookup(word).filter(|_| self.settings.suggestions.english) {
+            // riti writes the typed punctuation the same way in every word:
+            // copy it from its first word (love. → লভে।, so লাভ।).
+            let first: Vec<char> = cands.first().map_or(Vec::new(), |c| c.word.chars().collect());
+            let (np, nq) = (pre.chars().count(), post.chars().count());
+            let (pre_bn, bare, post_bn): (String, String, String) = if first.len() > np + nq {
+                let cut = first.len() - nq;
+                (first[..np].iter().collect(), first[np..cut].iter().collect(), first[cut..].iter().collect())
+            } else {
+                (String::new(), first.iter().collect(), String::new())
+            };
+            let words: Vec<String> = std::iter::once(e.spelling)
+                .chain(e.meanings.iter().copied())
+                .map(|w| format!("{pre_bn}{w}{post_bn}"))
+                .collect();
+            // English goes first only over a word that is not common Bangla
+            // (love: লভে), never over one a Bangla typist means (ache: আছে).
+            let first_freq = crate::words::frequency(&bare);
+            english_first = first_freq < MIN_OWN_FREQUENCY
+                && crate::words::frequency(e.spelling) > first_freq
+                && crate::words::norm(&bare) != crate::words::norm(e.spelling);
+            // A short list keeps room for riti's first word and the typed word.
+            let max = self.settings.list.size().saturating_sub(2).max(1);
+            english = rank::add_english(&mut cands, &words, english_first, max)
+                .iter()
+                .map(|w| self.localize(w))
+                .collect();
+        }
         let (candidates, riti_index): (Vec<String>, Vec<Option<usize>>) =
             cands.into_iter().map(|c| (c.word, c.riti)).unzip();
 
@@ -443,14 +471,14 @@ impl Session {
         let previous = Some(s.previously_selected_index());
         let size = self.settings.list.size();
         // A short list loses words from the middle, last first. The first
-        // word, riti's remembered pick, the English words, and the English
-        // word and emoji at the end stay.
+        // word, riti's first word, riti's remembered pick, the English words,
+        // and the English word and emoji at the end stay.
         if candidates.len() > size {
             let tail = candidates.iter().rev().take_while(|w| **w == self.typed || is_emoji(w)).count();
             let mut i = candidates.len() - tail;
             while candidates.len() > size && i > 1 {
                 i -= 1;
-                if riti_index[i] != previous && !english.contains(&candidates[i]) {
+                if riti_index[i] != previous && !english.contains(&candidates[i]) && Some(&candidates[i]) != riti_first.as_ref() {
                     candidates.remove(i);
                     riti_index.remove(i);
                 }
@@ -459,7 +487,11 @@ impl Session {
             candidates.truncate(size);
             riti_index.truncate(size);
         }
-        let selected = riti_index.iter().position(|&i| i == previous).unwrap_or(0);
+        let mut selected = riti_index.iter().position(|&i| i == previous).unwrap_or(0);
+        // English first and no pick remembered for this word: Space types it.
+        if english_first && !crate::files::read_map(&self.paths.learned_file()).contains_key(word) {
+            selected = 0;
+        }
         let aux = if self.settings.list.show_typed { s.get_auxiliary_text().to_owned() } else { String::new() };
         self.view = View {
             candidates,
@@ -471,6 +503,14 @@ impl Session {
         };
     }
 }
+/// Typed text split into its leading punctuation, the word, and its trailing
+/// punctuation: "love." → ("", "love", ".").
+fn split_punctuation(typed: &str) -> (&str, &str, &str) {
+    let start = typed.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(typed.len());
+    let end = typed.rfind(|c: char| c.is_ascii_alphabetic()).map_or(start, |i| i + 1);
+    (&typed[..start], &typed[start..end], &typed[end..])
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -543,8 +583,59 @@ pub(crate) mod tests {
     fn english_words_survive_emoji_and_a_short_list() {
         let c = list_for("[suggestions]\nemoji = true\n", "love");
         assert_eq!(c[..2], ["লাভ", "ভালোবাসা"], "{c:?}");
+    }
+
+    #[test]
+    fn a_short_list_keeps_the_spelling_ritis_first_word_and_the_typed_word() {
         let c = list_for("[list]\nsize = 3\n", "love");
-        assert_eq!(c[..2], ["লাভ", "ভালোবাসা"], "{c:?}");
+        assert_eq!(c, ["লাভ", "লভে", "love"], "{c:?}");
+    }
+
+    #[test]
+    fn a_short_list_keeps_a_remembered_pick() {
+        let (_d, mut s) = session_with("[list]\nsize = 3\n");
+        std::fs::create_dir_all(&s.paths.data_dir).unwrap();
+        std::fs::write(s.paths.learned_file(), r#"{"love":"লোভে"}"#).unwrap();
+        s.sync();
+        type_word(&mut s, "love");
+        assert_eq!(s.view().preedit(), "লোভে", "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn english_first_is_highlighted_so_space_types_it() {
+        let (_d, mut s) = session_with("");
+        type_word(&mut s, "love");
+        assert_eq!(s.view().preedit(), "লাভ", "{:?}", s.view().candidates);
+        let (_d, mut s) = session_with("[suggestions]\nemoji = true\n");
+        type_word(&mut s, "love");
+        assert_eq!(s.view().preedit(), "লাভ", "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn a_remembered_pick_of_ritis_first_word_beats_english() {
+        let (_d, mut s) = session_with("");
+        std::fs::create_dir_all(&s.paths.data_dir).unwrap();
+        std::fs::write(s.paths.learned_file(), r#"{"love":"লভে"}"#).unwrap();
+        s.sync();
+        type_word(&mut s, "love");
+        assert_eq!(s.view().preedit(), "লভে", "{:?}", s.view().candidates);
+    }
+
+    #[test]
+    fn common_avro_words_stay_first_and_highlighted() {
+        // ache is আছে in Avro; its English spelling rule finds এক, a common word.
+        for (typed, bangla) in [("ache", "আছে"), ("era", "এরা"), ("pore", "পরে")] {
+            let (_d, mut s) = session_with("");
+            type_word(&mut s, typed);
+            assert_eq!(s.view().candidates[0], bangla, "{typed}: {:?}", s.view().candidates);
+            assert_eq!(s.view().preedit(), bangla, "{typed}");
+        }
+    }
+
+    #[test]
+    fn punctuation_after_an_english_word_keeps_its_bangla_words() {
+        let c = list_for("", "love.");
+        assert_eq!(c[..2], ["লাভ।", "ভালোবাসা।"], "{c:?}");
     }
 
     #[test]
