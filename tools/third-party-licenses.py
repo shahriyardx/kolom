@@ -48,6 +48,7 @@ def render() -> str:
         "its own licence. riti (MPL-2.0) is the phonetic engine; its source is at",
         "https://github.com/OpenBangla/riti (the commit is in Kolom's Cargo.lock).",
         "Kolom's word data is CC-BY-SA 4.0; see data/README.md in Kolom's source.",
+        "Its English spellings use the CMU Pronouncing Dictionary (notice below).",
         "",
     ]
     by_text: dict[str, list[str]] = {}
@@ -70,6 +71,8 @@ def render() -> str:
     lines += ["", "Licence texts", "============="]
     for text, users in sorted(by_text.items(), key=lambda kv: kv[1][0]):
         lines += ["", "-" * 72, "Used by: " + ", ".join(users), "-" * 72, "", text]
+    cmu = pathlib.Path("data/LICENSE-cmudict.txt").read_text(encoding="utf-8").strip()
+    lines += ["", "-" * 72, "Used by: Kolom's English word data (the CMU Pronouncing Dictionary)", "-" * 72, "", cmu]
     return "\n".join(lines) + "\n"
 
 
