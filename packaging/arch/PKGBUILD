@@ -1,7 +1,7 @@
 # Builds Kolom from the git checkout this file sits in (or $KOLOM_SRC).
 pkgbase=kolom
 pkgname=(kolom fcitx5-kolom ibus-kolom)
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc="Bangla phonetic keyboard"
 arch=(x86_64 aarch64)

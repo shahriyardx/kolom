@@ -97,7 +97,7 @@ if [ -z "$base" ]; then
     base="https://github.com/$REPO/releases/download/$tag"
     version="${tag#v}"
 else
-    version="${KOLOM_VERSION:-0.1.1}"
+    version="${KOLOM_VERSION:-0.1.2}"
 fi
 
 file_for() {

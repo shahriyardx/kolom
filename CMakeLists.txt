@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(kolom VERSION 0.1.1 LANGUAGES C CXX)
+project(kolom VERSION 0.1.2 LANGUAGES C CXX)
 include(GNUInstallDirs)
 
 # kolom-core is built by Cargo and used here as a static library.
