@@ -39,6 +39,13 @@ KPage {
         }
         Divider {}
         SwitchRow {
+            title: "English words in Bangla"
+            detail: "Type an English word like love to also get its Bangla spelling and meaning: লাভ, ভালোবাসা."
+            checked: g.s.suggestions.english
+            onToggled: on => g.set("suggestions.english", on)
+        }
+        Divider {}
+        SwitchRow {
             title: "Suggestion list"
             detail: "Off: Kolom types its best word directly, with no list to pick from."
             checked: g.s.suggestions.show_list

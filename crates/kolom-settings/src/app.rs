@@ -8,9 +8,10 @@ use std::io::ErrorKind;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Every switch the app shows, as (section, key) in config.toml.
-pub const KEYS: [(&str, &str); 14] = [
+pub const KEYS: [(&str, &str); 15] = [
     ("suggestions", "emoji"),
     ("suggestions", "include_english"),
+    ("suggestions", "english"),
     ("suggestions", "show_list"),
     ("suggestions", "next_word"),
     ("suggestions", "near_spellings"),
@@ -691,11 +692,11 @@ mod tests {
     fn new_switches_can_be_set() {
         let (_d, p) = root();
         for key in ["typing.english_digits", "typing.dari", "typing.taka", "typing.learn",
-                    "suggestions.next_word", "suggestions.near_spellings", "list.number_keys", "list.show_typed"] {
+                    "suggestions.next_word", "suggestions.near_spellings", "suggestions.english", "list.number_keys", "list.show_typed"] {
             set_setting(&p, key, false).unwrap_or_else(|e| panic!("{key}: {e}"));
         }
         let s = kolom_core::settings::load(&p.config_file).unwrap();
-        assert!(!s.typing.learn && !s.suggestions.next_word && !s.list.show_typed);
+        assert!(!s.typing.learn && !s.suggestions.next_word && !s.list.show_typed && !s.suggestions.english);
     }
 
     #[test]
