@@ -2,6 +2,7 @@
 # Build the macOS release zip: Kolom.app, Kolom Settings.app (Qt inside) and
 # the licences, for both Mac CPUs. Needs macOS, Rust targets aarch64- and
 # x86_64-apple-darwin, and Qt 6 (universal) with macdeployqt on PATH.
+# With Homebrew Qt: SETTINGS_TARGETS=$(rustc -vV | sed -n 's/host: //p') packaging/macos/build.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export OUT=${OUT:-build/macos}
@@ -13,7 +14,8 @@ SET="$OUT/Kolom Settings.app"
 bridges/macos/build.sh
 
 bins=()
-for rt in aarch64-apple-darwin x86_64-apple-darwin; do
+# SETTINGS_TARGETS: one target for a Qt that is not universal (Homebrew Qt).
+for rt in ${SETTINGS_TARGETS:-aarch64-apple-darwin x86_64-apple-darwin}; do
     cargo build --release -p kolom-settings --target "$rt" --target-dir "$OUT/cargo"
     bins+=("$OUT/cargo/$rt/release/kolom-settings")
 done
