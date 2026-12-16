@@ -10,6 +10,7 @@
 #
 # For testing: KOLOM_RELEASE_URL=<folder or URL with the files> and
 # KOLOM_IM=fcitx5|ibus|both override the download place and the add-on choice.
+# KOLOM_ZIP=<path to kolom-macos-<version>.zip> installs that zip on macOS.
 set -eu
 
 REPO=shahriyardx/kolom
@@ -20,6 +21,64 @@ die() { printf 'Kolom: %s\n' "$*" >&2; exit 1; }
 as_root() {
     if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
 }
+
+# The newest release tag. The "latest" page redirects to .../tag/<version>;
+# the API has a low rate limit.
+latest_tag() {
+    tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's|.*/tag/||p')
+    [ -n "$tag" ] || die "could not find the latest release on GitHub. Check your internet connection."
+    printf '%s' "$tag"
+}
+
+# macOS: two apps in your home folder. No sudo.
+if [ "$(uname -s)" = Darwin ]; then
+    im_dir="$HOME/Library/Input Methods"
+    apps_dir="$HOME/Applications"
+    if [ "${1:-}" = "--uninstall" ]; then
+        pkill -x Kolom 2>/dev/null || true
+        rm -rf "$im_dir/Kolom.app" "$apps_dir/Kolom Settings.app"
+        say "Kolom is removed. Your words and settings stay in ~/Library/Application Support/kolom."
+        exit 0
+    fi
+    macos=$(sw_vers -productVersion)
+    [ "${macos%%.*}" -ge 13 ] || die "Kolom needs macOS 13 or newer (this is macOS $macos)."
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT INT TERM
+    zip="${KOLOM_ZIP:-}"
+    if [ -z "$zip" ]; then
+        command -v curl >/dev/null 2>&1 || die "curl is needed."
+        tag=$(latest_tag)
+        zip="$tmp/kolom-macos-${tag#v}.zip"
+        say "Downloading Kolom ${tag#v} for macOS..."
+        curl -fL --progress-bar -o "$zip" "https://github.com/$REPO/releases/download/$tag/kolom-macos-${tag#v}.zip" \
+            || die "download failed. This release may have no macOS version yet."
+    fi
+    ditto -x -k "$zip" "$tmp/x" || die "could not unpack $zip."
+    found=$(find "$tmp/x" -maxdepth 2 -name Kolom.app -print | head -1)
+    [ -n "$found" ] || die "the download has no Kolom.app."
+    from=$(dirname "$found")
+    pkill -x Kolom 2>/dev/null || true
+    mkdir -p "$im_dir" "$apps_dir"
+    rm -rf "$im_dir/Kolom.app" "$apps_dir/Kolom Settings.app"
+    ditto "$from/Kolom.app" "$im_dir/Kolom.app"
+    ditto "$from/Kolom Settings.app" "$apps_dir/Kolom Settings.app"
+    if "$im_dir/Kolom.app/Contents/MacOS/Kolom" --install; then
+        next="Pick Kolom from the input menu in the menu bar, or press the Globe key."
+    else
+        next="Add Kolom yourself: System Settings → Keyboard → Input Sources → Edit → + → Bangla → Kolom. If it is not there, log out and in again."
+    fi
+    cat <<EOF
+
+Kolom is installed.
+
+  1. $next
+  2. Type ami and press Space: you get আমি.
+  3. Settings: open "Kolom Settings" from Applications.
+
+To remove it: curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | sh -s -- --uninstall
+EOF
+    exit 0
+fi
 
 restart_input_method() {
     if pgrep -x fcitx5 >/dev/null 2>&1; then
@@ -91,9 +150,7 @@ esac
 # The newest release and its version.
 base="${KOLOM_RELEASE_URL:-}"
 if [ -z "$base" ]; then
-    # The "latest" page redirects to .../tag/<version>; the API has a low rate limit.
-    tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's|.*/tag/||p')
-    [ -n "$tag" ] || die "could not find the latest release on GitHub. Check your internet connection."
+    tag=$(latest_tag)
     base="https://github.com/$REPO/releases/download/$tag"
     version="${tag#v}"
 else
