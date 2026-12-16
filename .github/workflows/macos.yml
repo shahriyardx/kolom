@@ -1,0 +1,43 @@
+name: macOS
+
+on:
+  push:
+    branches: [macos]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          cache: true
+      - name: Tests
+        run: |
+          cargo test -p kolom-core -p kolom-settings
+          sh packaging/macos/test-install.sh
+      - name: Build
+        run: packaging/macos/build.sh
+      - name: Check the zip
+        run: SHOT_OUT=build/macos/settings.png packaging/macos/check.sh build/macos/kolom-macos-*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kolom-macos
+          path: |
+            build/macos/kolom-macos-*.zip
+            build/macos/settings.png
+      - name: Add to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" build/macos/kolom-macos-*.zip --clobber
