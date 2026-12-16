@@ -17,6 +17,28 @@
     <key>TISInputSourceID</key><string>io.github.shahriyardx.inputmethod.Kolom</string>
     <key>TISIntendedLanguage</key><string>bn</string>
     <key>tsInputMethodCharacterRepertoireKey</key><array><string>Beng</string><string>Latn</string></array>
-    <key>tsInputMethodIconFileKey</key><string>kolom.png</string>
+    <key>tsInputMethodIconFileKey</key><string>kolom-menu.tiff</string>
+    <key>tsInputModeMenuIconFileKey</key><string>kolom-menu.tiff</string>
+    <key>TISIconIsTemplate</key><true/>
+    <!-- One mode, so macOS draws "ক" in its own box in the menu and by the cursor, like ABC's "A". -->
+    <key>ComponentInputModeDict</key>
+    <dict>
+        <key>tsInputModeListKey</key>
+        <dict>
+            <key>io.github.shahriyardx.inputmethod.Kolom.Bangla</key>
+            <dict>
+                <key>TISInputSourceID</key><string>io.github.shahriyardx.inputmethod.Kolom.Bangla</string>
+                <key>TISIntendedLanguage</key><string>bn</string>
+                <key>TISIconLabels</key><dict><key>Primary</key><string>ক</string></dict>
+                <key>tsInputModeMenuIconFileKey</key><string>kolom-menu.tiff</string>
+                <key>tsInputModeDefaultStateKey</key><true/>
+                <key>tsInputModeIsVisibleKey</key><true/>
+                <key>tsInputModePrimaryInScriptKey</key><true/>
+                <key>tsInputModeScriptKey</key><string>smUnicodeScript</string>
+            </dict>
+        </dict>
+        <key>tsVisibleInputModeOrderedArrayKey</key>
+        <array><string>io.github.shahriyardx.inputmethod.Kolom.Bangla</string></array>
+    </dict>
 </dict>
 </plist>

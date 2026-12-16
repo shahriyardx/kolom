@@ -11,7 +11,9 @@ func installKolom() -> Int32 {
     let bundle = Bundle.main
     let status = TISRegisterInputSource(bundle.bundleURL as CFURL)
     guard status == noErr else { return fail("macOS did not add Kolom (error \(status)).") }
-    let filter = [kTISPropertyBundleID as String: bundle.bundleIdentifier ?? ""] as CFDictionary
+    // The mode, not the method above it: only the mode can be picked.
+    let filter = [kTISPropertyBundleID as String: bundle.bundleIdentifier ?? "",
+                  kTISPropertyInputSourceIsSelectCapable as String: true] as CFDictionary
     let found = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
     guard let source = found.first else {
         return fail("Kolom is added, but macOS does not show it yet. Log out and in again.")

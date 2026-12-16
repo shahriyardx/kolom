@@ -287,6 +287,7 @@ mod tests {
         assert_eq!(pick_state(None, None), "none");
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn add_kolom_uses_ibus_when_fcitx5_is_not_running() {
         let dir = tempfile::tempdir().unwrap();
@@ -301,6 +302,7 @@ mod tests {
         assert!(!log.contains("CurrentInputMethodGroup"), "{log}");
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn add_kolom_uses_fcitx5_when_it_runs() {
         let dir = tempfile::tempdir().unwrap();

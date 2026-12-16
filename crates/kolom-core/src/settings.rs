@@ -106,8 +106,9 @@ impl Settings {
             // riti would keep its default user dir, OpenBangla's, and overwrite
             // that user's learned words. Point it at a folder where no file can
             // be created instead: learning then fails, and Session::commit
-            // catches that and keeps typing.
-            c.set_user_dir("/proc");
+            // catches that and keeps typing. "/" exists on Linux and macOS
+            // (macOS has no /proc).
+            c.set_user_dir("/");
         }
         c.set_phonetic_suggestion(self.suggestions.show_list);
         c.set_suggestion_include_english(self.suggestions.include_english);

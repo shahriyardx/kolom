@@ -90,7 +90,10 @@ final class KolomController: IMKInputController {
         candidatesWindow.setSelectionKeys(kolom_number_keys(session) ? numberKeys : [])
         candidatesWindow.update()
         candidatesWindow.show(kIMKLocateCandidatesBelowHint)
-        let line = Int(kolom_selected(session))
-        candidatesWindow.selectCandidate(withIdentifier: candidatesWindow.candidateIdentifier(atLineNumber: line))
+        // By word, not line: a "line" of the one-row panel is the whole row.
+        let i = Int(kolom_selected(session))
+        if shown.indices.contains(i) {
+            candidatesWindow.selectCandidate(withIdentifier: candidatesWindow.candidateStringIdentifier(shown[i]))
+        }
     }
 }

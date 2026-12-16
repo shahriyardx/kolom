@@ -79,6 +79,7 @@ mod tests {
         assert_eq!(p.status_file(), PathBuf::from("/r/state/status.json"));
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn xdg_paths_end_in_kolom() {
         let p = Paths::from_xdg();

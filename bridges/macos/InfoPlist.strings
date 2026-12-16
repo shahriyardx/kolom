@@ -1,0 +1,4 @@
+/* The names macOS shows for Kolom and its one mode. */
+"CFBundleName" = "Kolom";
+"CFBundleDisplayName" = "Kolom";
+"io.github.shahriyardx.inputmethod.Kolom.Bangla" = "Kolom";
