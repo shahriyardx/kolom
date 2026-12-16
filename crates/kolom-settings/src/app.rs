@@ -189,6 +189,10 @@ pub fn update_due(p: &AppPrefs, now: u64) -> bool {
 }
 
 pub fn update_command(os_release: &str) -> String {
+    if os_release.is_empty() {
+        // macOS (no /etc/os-release): the install line updates Kolom.
+        return format!("Update with: curl -fsSL https://raw.githubusercontent.com/{REPO}/main/install.sh | sh");
+    }
     let ids: Vec<&str> = os_release
         .lines()
         .filter_map(|l| l.strip_prefix("ID=").or_else(|| l.strip_prefix("ID_LIKE=")))
@@ -799,6 +803,12 @@ mod tests {
         assert!(update_due(&p, 1_000_000 + 86_400));
         p.check_updates = false;
         assert!(!update_due(&p, 9_999_999));
+    }
+
+    #[test]
+    fn update_command_without_os_release_is_the_install_line() {
+        // macOS has no /etc/os-release; install.sh updates Kolom there.
+        assert!(update_command("").contains("install.sh | sh"));
     }
 
     #[test]

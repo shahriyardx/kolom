@@ -205,9 +205,14 @@ impl qobject::Backend {
     }
 
     fn open_ime_settings(&self) {
-        let fcitx5 = self.rust().ime.starts_with("fcitx5");
-        let (cmd, args): (&str, &[&str]) =
-            if fcitx5 { ("fcitx5-configtool", &[]) } else { ("gnome-control-center", &["keyboard"]) };
+        let ime = &self.rust().ime;
+        let (cmd, args): (&str, &[&str]) = if ime.starts_with("macos") {
+            ("open", &["x-apple.systempreferences:com.apple.Keyboard-Settings.extension"])
+        } else if ime.starts_with("fcitx5") {
+            ("fcitx5-configtool", &[])
+        } else {
+            ("gnome-control-center", &["keyboard"])
+        };
         // Wait in a thread so the closed tool leaves no zombie process.
         if let Ok(mut child) = std::process::Command::new(cmd).args(args).spawn() {
             std::thread::spawn(move || {

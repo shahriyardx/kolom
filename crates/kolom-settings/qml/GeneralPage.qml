@@ -8,7 +8,7 @@ KPage {
     property string importResult: ""
     // What "Add Kolom" said: done, or what went wrong.
     property string imeMessage: ""
-    readonly property bool imeMissing: g.info.ime === "fcitx5-missing" || g.info.ime === "ibus-missing"
+    readonly property bool imeMissing: g.info.ime === "fcitx5-missing" || g.info.ime === "ibus-missing" || g.info.ime === "macos-missing"
     readonly property var s: info.settings
     readonly property bool broken: info.settings_error !== ""
     title: "General"
@@ -35,7 +35,9 @@ KPage {
             Repeater {
                 model: [
                     "Add Kolom to your input methods.",
-                    "Switch to Kolom with your input method key — often Ctrl+Space (fcitx5) or Super+Space (GNOME).",
+                    Qt.platform.os === "osx"
+                        ? "Switch to Kolom from the input menu in the menu bar, or with the Globe key."
+                        : "Switch to Kolom with your input method key — often Ctrl+Space (fcitx5) or Super+Space (GNOME).",
                     "Type ami and press Space: you get আমি. Try it on the Try and convert page."
                 ]
                 RowLayout {
@@ -112,6 +114,14 @@ KPage {
         visible: g.info.ime === "ibus-missing"
         text: "Kolom is not one of your input sources yet. Add “Bangla (Kolom)” in your keyboard settings."
         action: "Open keyboard settings"
+        onActed: Backend.openImeSettings()
+        mainAction: "Add Kolom"
+        onMainActed: g.imeMessage = Backend.addKolom()
+    }
+    Banner {
+        visible: g.info.ime === "macos-missing"
+        text: "Kolom is not one of your input sources yet."
+        action: "Open Keyboard settings"
         onActed: Backend.openImeSettings()
         mainAction: "Add Kolom"
         onMainActed: g.imeMessage = Backend.addKolom()

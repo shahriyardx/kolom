@@ -6,7 +6,7 @@ KPage {
     id: a
     property var info
     title: "About"
-    subtitle: "Kolom " + info.version + " — a Bangla keyboard for Linux."
+    subtitle: "Kolom " + info.version + " — a Bangla keyboard for Linux and macOS."
 
     Card {
         Repeater {

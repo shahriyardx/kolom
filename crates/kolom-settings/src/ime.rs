@@ -9,6 +9,26 @@ fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
+/// macOS: the input method's bundle id (bridges/macos/Info.plist).
+pub const MAC_BUNDLE_ID: &str = "io.github.shahriyardx.inputmethod.Kolom";
+
+/// macOS: `enabled` is `defaults read com.apple.HIToolbox AppleEnabledInputSources`.
+pub fn mac_state(enabled: Option<&str>) -> &'static str {
+    if enabled.is_some_and(|t| t.contains(MAC_BUNDLE_ID)) { "macos-ready" } else { "macos-missing" }
+}
+
+/// macOS: the input method adds and turns on itself (`Kolom --install`).
+pub fn add_to_macos(exe: &std::path::Path) -> Result<String, String> {
+    run(&exe.to_string_lossy(), &["--install"]).map_err(|e| {
+        let why = if e.is_empty() { "macOS did not turn Kolom on.".to_owned() } else { e };
+        format!("{why} Add Kolom in System Settings → Keyboard → Input Sources → Edit.")
+    })
+}
+
+fn mac_exe() -> std::path::PathBuf {
+    dirs::home_dir().unwrap_or_default().join("Library/Input Methods/Kolom.app/Contents/MacOS/Kolom")
+}
+
 /// `'a', 'b'` inside `[...]`: the quoted strings, in order.
 pub fn parse_gvariant_strings(s: &str) -> Vec<String> {
     s.split('\'').skip(1).step_by(2).map(str::to_owned).collect()
@@ -93,9 +113,11 @@ fn fcitx5_running() -> bool {
     .is_ok_and(|o| o.contains("true"))
 }
 
-/// Add Kolom to the running framework: fcitx5 when it runs, else ibus.
+/// Add Kolom to the running framework: macOS input sources, else fcitx5 when it runs, else ibus.
 pub fn add_kolom() -> Result<String, String> {
-    if fcitx5_running() {
+    if cfg!(target_os = "macos") {
+        add_to_macos(&mac_exe())
+    } else if fcitx5_running() {
         add_to_fcitx5()
     } else {
         add_to_ibus()
@@ -119,6 +141,9 @@ pub fn pick_state(fcitx5: Option<bool>, ibus: Option<bool>) -> &'static str {
 
 /// Checked at start and when the window is activated, not on every refresh.
 pub fn state() -> &'static str {
+    if cfg!(target_os = "macos") {
+        return mac_state(run("defaults", &["read", "com.apple.HIToolbox", "AppleEnabledInputSources"]).ok().as_deref());
+    }
     // Only the running fcitx5 counts: a leftover profile must not hide ibus.
     let fcitx5 = fcitx5_running().then(|| fcitx5_profile().is_some_and(|t| t.lines().any(|l| l.trim() == "Name=kolom")));
     let ibus = gsettings_list("org.freedesktop.ibus.general", "preload-engines").map(|t| t.contains("'kolom'"));
@@ -146,6 +171,38 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn mac_state_finds_kolom_in_the_enabled_sources() {
+        let on = r#"( { "Bundle ID" = "io.github.shahriyardx.inputmethod.Kolom"; InputSourceKind = "Keyboard Input Method"; } )"#;
+        assert_eq!(mac_state(Some(on)), "macos-ready");
+        assert_eq!(mac_state(Some(r#"( { "KeyboardLayout Name" = "U.S."; } )"#)), "macos-missing");
+        assert_eq!(mac_state(None), "macos-missing");
+    }
+
+    fn script(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
+        let p = dir.join("Kolom");
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[test]
+    fn add_to_macos_says_what_the_input_method_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = script(dir.path(), r#"[ "$1" = --install ] && echo "Kolom is on." "#);
+        assert_eq!(add_to_macos(&ok).unwrap(), "Kolom is on.");
+    }
+
+    #[test]
+    fn add_to_macos_failure_points_to_system_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad = script(dir.path(), "echo 'macOS did not add Kolom (error -50).' >&2; exit 1");
+        let e = add_to_macos(&bad).unwrap_err();
+        assert!(e.contains("error -50") && e.contains("Input Sources"), "{e}");
+        let e = add_to_macos(&dir.path().join("missing")).unwrap_err();
+        assert!(e.contains("Input Sources"), "{e}");
     }
 
     fn with_path<T>(dir: &std::path::Path, f: impl FnOnce() -> T) -> T {
