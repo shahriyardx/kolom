@@ -15,6 +15,11 @@ impl Paths {
     /// The normal XDG places.
     pub fn from_xdg() -> Paths {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+        if cfg!(target_os = "macos") {
+            // ~/Library/Application Support/kolom: config.toml, data/, state/.
+            let support = dirs::data_dir().unwrap_or_else(|| home.join("Library/Application Support"));
+            return Paths::under(&support.join("kolom"));
+        }
         let config = dirs::config_dir().unwrap_or_else(|| home.join(".config"));
         let data = dirs::data_dir().unwrap_or_else(|| home.join(".local/share"));
         let state = dirs::state_dir().unwrap_or_else(|| home.join(".local/state"));
@@ -55,6 +60,15 @@ impl Paths {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_keeps_everything_in_application_support() {
+        let p = Paths::from_xdg();
+        assert!(p.config_file.ends_with("Library/Application Support/kolom/config.toml"), "{:?}", p.config_file);
+        assert!(p.data_dir.ends_with("Library/Application Support/kolom/data"), "{:?}", p.data_dir);
+        assert!(p.state_dir.ends_with("Library/Application Support/kolom/state"), "{:?}", p.state_dir);
+    }
 
     #[test]
     fn under_puts_everything_in_one_folder() {
